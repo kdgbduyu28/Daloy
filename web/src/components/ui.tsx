@@ -13,6 +13,10 @@ export type Tone = keyof typeof TONES;
 
 const STATUS_TONES: Record<string, Tone> = {
   shipped: "good",
+  done: "good",
+  consumed: "good",
+  in_transit: "info",
+  picked_up: "info",
   fulfilled: "good",
   completed: "good",
   delivered: "good",
