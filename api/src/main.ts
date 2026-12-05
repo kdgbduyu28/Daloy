@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
+import type { QueueDepth } from './ops/dashboard-routes.js';
 import { loadConfig, type Config } from './config.js';
 import { createDb } from './db/client.js';
 import { AmqpBroker } from './messaging/amqp-broker.js';
@@ -20,7 +21,11 @@ import { startJobs } from './jobs.js';
  */
 export async function start(config: Config): Promise<{ app: FastifyInstance; stop(): Promise<void> }> {
   const db = createDb(config.databaseUrl);
-  const app = await buildApp({ config, db });
+  // The simulated partners get their own small pool (see AppDeps.simDb).
+  const simDb = config.sim.enabled ? createDb(config.databaseUrl, 4) : undefined;
+  // The broker connects after the app is built; the overview reads depths only once it is up.
+  const depths: { read?: () => Promise<QueueDepth[]> } = {};
+  const app = await buildApp({ config, db, simDb, queueDepths: () => (depths.read ? depths.read() : Promise.resolve([])) });
   const log = (msg: string, err?: unknown) => app.log.warn({ err }, msg);
 
   let names!: TopologyNames;
@@ -30,6 +35,17 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
     });
   const broker = await AmqpBroker.connect(config.amqpUrl, { onReconnect: declare, log });
   await declare();
+  depths.read = async () => {
+    const out: QueueDepth[] = [];
+    const queues = [...workQueues(config.amqpPrefix).map((q) => q.name), ...names.tierQueues, names.parkingQueue];
+    await broker.setup(async (ch) => {
+      for (const q of queues) {
+        const r = await ch.checkQueue(q);
+        out.push({ name: q, messages: r.messageCount, consumers: r.consumerCount });
+      }
+    });
+    return out;
+  };
 
   const relay = startRelay(db, broker, { onError: (err) => log('outbox relay failed; will retry', err) });
   const stopParking = await startParkingConsumer({ db, broker, names });
@@ -40,7 +56,7 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   const clock = config.sim.enabled
-    ? startSimClock(db, config.sim, { onError: (tick, err) => log(`simulator ${tick} tick failed`, err) })
+    ? startSimClock(simDb!, config.sim, { onError: (tick, err) => log(`simulator ${tick} tick failed`, err) })
     : null;
 
   let stopping: Promise<void> | null = null;
@@ -58,6 +74,7 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
         await relay.stop(); // finishes the batch in flight
         await broker.close();
         await db.destroy();
+        await simDb?.destroy();
       })();
       return stopping;
     },

@@ -92,7 +92,7 @@ export function fromPalengke(o: PalengkeOrderDetail): CanonicalOrder {
   });
 }
 
-const DEFAULT_XSLT = readFileSync(new URL('./xslt/sari-po.xsl', import.meta.url), 'utf8');
+export const DEFAULT_XSLT = readFileSync(new URL('./xslt/sari-po.xsl', import.meta.url), 'utf8');
 const xml = new XMLParser({ ignoreAttributes: true, parseTagValue: false, processEntities: false, isArray: (name) => name === 'line' });
 
 /** Sari SubmitPurchaseOrder SOAP body → canonical order, through the brand's XSLT. */
@@ -127,3 +127,11 @@ export async function fromSariPurchaseOrder(soap: string, xslt = DEFAULT_XSLT): 
     placedAt: /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T00:00:00+08:00` : date,
   });
 }
+
+/** A known-good purchase order, used to check an XSLT before it is saved. */
+export const SAMPLE_PURCHASE_ORDER = `<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:sari="urn:sari:b2b:v1"><soap:Body>
+<sari:SubmitPurchaseOrder><sari:PONumber>SRG-PO-SAMPLE</sari:PONumber><sari:OrderDate>2026-12-05</sari:OrderDate>
+<sari:ShipTo><sari:Name>Sari DC</sari:Name><sari:Address1>1 Warehouse Rd</sari:Address1><sari:City>Pasig</sari:City><sari:Province>Metro Manila</sari:Province><sari:PostalCode>1600</sari:PostalCode></sari:ShipTo>
+<sari:Lines><sari:Line><sari:LineNo>1</sari:LineNo><sari:BuyerItemCode>SAMPLE-SKU</sari:BuyerItemCode><sari:Description>Sample</sari:Description><sari:Qty>2</sari:Qty><sari:UnitCost>100.00</sari:UnitCost></sari:Line></sari:Lines>
+</sari:SubmitPurchaseOrder></soap:Body></soap:Envelope>`;

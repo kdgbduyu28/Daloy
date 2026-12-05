@@ -9,8 +9,8 @@ The people using it are the 3PL's support and integration staff. Each client bra
 read-only view of its own orders. All data is synthetic; partner systems are simulated, plus one
 real Shopify development store.
 
-> Status: **Plan 1 (foundation)**: tenancy and roles, sign-in, and the messaging backbone
-> (outbox, RabbitMQ topology, idempotent consumers, tiered retries, dead letters with replay).
+> Status: **Plans 1–5**: foundation (tenancy, roles, outbox, retries, dead letters), simulated
+> partners, the fulfillment workflow with compensation, real connectors, and the dashboard.
 > Design: [`docs/superpowers/specs/2026-12-05-daloy-design.md`](docs/superpowers/specs/2026-12-05-daloy-design.md).
 
 ## Architecture
@@ -91,6 +91,28 @@ Daloy talks to every partner over HTTP with credentials sealed in Postgres (AES-
 - **Alerts**: dead letters, orders needing attention and manual steps appear at `GET /api/alerts`,
   and in Slack when `SLACK_WEBHOOK_URL` is set.
 
+## Dashboard
+
+`web/` is a Vite + React 19 + TypeScript app (TanStack Query, React Router, Tailwind), served by
+Cloudflare Pages. A Pages Function forwards `/api/*` to the API, so the session cookie is
+first-party; in development Vite does the same.
+
+- **Sign in** with a demo button per role (support, engineer, admin, a brand).
+- **Overview**: orders in and shipped, failure rate, open dead letters and alerts, orders per hour
+  over 24 hours, connection health and queue depths.
+- **Orders** with filters, and each order's timeline, workflow steps and every message by
+  correlation id. Staff can resume a held order or cancel one.
+- **Dead letters**: inspect, replay as is, replay an edited payload (engineers and admins only;
+  the API refuses support), or discard with a reason.
+- **Connections**: health, test call, write-only credentials (current values are never sent back),
+  and the Sari Retail purchase-order XSLT, checked against a sample order before it is saved.
+- **Mappings**, **Chaos** (break any simulated partner, or run a scenario), **Alerts**, **Audit**
+  log and **Users**.
+- **Brands** see only their own orders and stock; the API enforces it, not just the menu.
+
+While the dashboard is open it sends a heartbeat, which keeps the demo order generator running.
+When the free API is asleep, it shows a "waking up" screen and keeps trying.
+
 ## Local setup (no Docker)
 
 Needs Postgres.app 17 on port 5435 and Homebrew RabbitMQ.
@@ -102,6 +124,9 @@ npm install
 npm run migrate
 npm run seed                    # demo tenants and users (password: SEED_PASSWORD in api/.env)
 npm run dev                     # http://localhost:8030/health
+cd ../web
+npm install
+npm run dev                     # http://localhost:5190 (forwards /api to :8030)
 ```
 
 Demo users: `admin@pantalan.test`, `engineer@pantalan.test`, `support@pantalan.test`,
@@ -114,4 +139,6 @@ cd api
 npm run test:unit               # no services needed
 npm test                        # needs TEST_* URLs in api/.env (Postgres + RabbitMQ)
 npm run lint && npm run typecheck
+cd ../web
+npm run typecheck && npm test && npm run build
 ```

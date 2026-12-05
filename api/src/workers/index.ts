@@ -19,8 +19,9 @@ function connectionFor(env: Envelope<P>): { system: SimSystem; tenantId: string 
 }
 
 /**
- * Best effort, in its own transaction: the handler's transaction has rolled back. The message
- * itself goes on to the retry tiers or parking as usual.
+ * Best effort, in its own transaction, run by the consumer after the handler's transaction has
+ * rolled back (inside it, this would hold one pool connection while waiting for another, and could
+ * wait on a connection row the handler locked). The message goes on to retry or parking as usual.
  */
 async function recordFailure(deps: ConsumerDeps, env: Envelope<P>, err: unknown) {
   const target = connectionFor(env);
@@ -33,19 +34,12 @@ async function recordFailure(deps: ConsumerDeps, env: Envelope<P>, err: unknown)
 }
 
 export async function startWorkers(deps: ConsumerDeps & WorkerDeps & { prefix: string }): Promise<() => Promise<void>> {
-  const wrap =
-    (fn: (tx: Parameters<typeof pushInventory>[0], d: WorkerDeps, env: Envelope<P>) => Promise<void>) =>
-    async (tx: Parameters<typeof pushInventory>[0], env: Envelope<P>) => {
-      try {
-        await fn(tx, deps, env);
-      } catch (err) {
-        await recordFailure(deps, env, err);
-        throw err;
-      }
-    };
+  const health = { onFailure: (env: Envelope<P>, err: unknown) => recordFailure(deps, env, err) };
   const stops = [
-    ...(await Promise.all(COMMANDS.map((c) => startConsumer<P>(deps, commandQueue(deps.prefix, c), `worker.${c}`, wrap(COMMAND_HANDLERS[c]))))),
-    await startConsumer<P>(deps, commandQueue(deps.prefix, 'channel.inventory'), 'worker.channel.inventory', wrap(pushInventory)),
+    ...(await Promise.all(
+      COMMANDS.map((c) => startConsumer<P>(deps, commandQueue(deps.prefix, c), `worker.${c}`, (tx, env) => COMMAND_HANDLERS[c](tx, deps, env), health)),
+    )),
+    await startConsumer<P>(deps, commandQueue(deps.prefix, 'channel.inventory'), 'worker.channel.inventory', (tx, env) => pushInventory(tx, deps, env), health),
     await startConsumer<P>(deps, commandQueue(deps.prefix, 'partner.webhook'), 'worker.partner.webhook', (tx, env) => processInbound(tx, deps, env)),
   ];
   return async () => {

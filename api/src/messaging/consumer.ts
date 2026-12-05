@@ -11,6 +11,11 @@ import { ERROR_HEADER, QUEUE_HEADER, TARGET_HEADER, type TopologyNames } from '.
 
 export type Handler<P> = (tx: Tx, env: Envelope<P>) => Promise<void>;
 
+export interface ConsumerOptions<P> {
+  /** Best effort, after the failed handler's transaction has ended (e.g. connection health). */
+  onFailure?: (env: Envelope<P>, err: unknown) => Promise<void>;
+}
+
 export interface ConsumerDeps {
   db: Kysely<DB>;
   broker: Broker;
@@ -39,6 +44,7 @@ export async function startConsumer<P>(
   queue: string,
   consumerName: string,
   handler: Handler<P>,
+  opts: ConsumerOptions<P> = {},
 ): Promise<() => Promise<void>> {
   const { db, broker, names, maxAttempts } = deps;
   const parking = { exchange: names.parkingX, routingKey: '' };
@@ -74,7 +80,12 @@ export async function startConsumer<P>(
       } catch (err) {
         failed = err;
       }
-      if (failed !== null) await reroute(env, failed);
+      if (failed !== null) {
+        // After the handler's transaction has rolled back and released its connection: a hook
+        // that ran inside it and asked the pool for a second connection could wait forever.
+        if (opts.onFailure) await opts.onFailure(env, failed).catch(() => undefined);
+        await reroute(env, failed);
+      }
       raw.ack();
     });
   }

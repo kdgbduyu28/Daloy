@@ -44,7 +44,21 @@ Repository secrets:
 Then set the repository **variable** `DALOY_DEPLOYED=true`. The next green CI run on `main`
 deploys; you can also run "Deploy API" by hand from the Actions tab.
 
-## 5. Seed the demo users
+## 5. Cloudflare Pages (dashboard)
+
+The dashboard is uploaded directly, like Kita's (no Git integration needed):
+
+```bash
+cd web
+npm ci && npm run build
+npx wrangler pages deploy        # project "daloy", output dist/, Functions from functions/
+```
+
+`wrangler.toml` sets `API_ORIGIN` for the Pages Function that forwards `/api/*` to Render. If the
+project gets a URL other than `https://daloy.pages.dev`, set `WEB_ORIGIN` on Render to it (the
+session cookie is marked `Secure` when `WEB_ORIGIN` is https).
+
+## 6. Seed the demo users
 
 Once, from a machine with the Neon `daloy_app` URL:
 

@@ -50,7 +50,10 @@ describe('with a database', () => {
   test('GET /api/connections shows health, never credentials; clients get 403', async () => {
     const r = await app.inject({ url: '/api/connections', cookies: await sessionCookie(app, 'support@pantalan.test') });
     expect(r.statusCode).toBe(200);
-    expect(r.body).not.toMatch(/secrets|apiKey|accessToken|password|webhookSecret/);
+    // Field names are listed (the UI's write-only form); no stored value ever is.
+    const values = (await db.selectFrom('sim.accounts').select('credentials').execute()).flatMap((a) => Object.values(a.credentials as Record<string, string>));
+    for (const v of values.filter((v) => v.length > 12)) expect(r.body).not.toContain(v);
+    expect(r.body).not.toContain('"secrets"');
     expect(r.json().items[0]).toHaveProperty('last_error');
     expect((await app.inject({ url: '/api/connections', cookies: await sessionCookie(app, 'client@kapetayo.test') })).statusCode).toBe(403);
   });

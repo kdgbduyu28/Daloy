@@ -9,6 +9,8 @@ export type Tx = Transaction<DB>;
 
 export function createDb(url: string, max = 10): Kysely<DB> {
   return new Kysely<DB>({
-    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: url, max }) }),
+    // A bounded wait for a free connection: a stuck pool fails requests (and retries messages)
+    // instead of hanging them forever.
+    dialect: new PostgresDialect({ pool: new pg.Pool({ connectionString: url, max, connectionTimeoutMillis: 15_000 }) }),
   });
 }

@@ -18,7 +18,9 @@ export interface WorkQueue {
   bindings: { exchange: 'events' | 'commands'; routingKey: string }[];
 }
 
-export const TARGET_HEADER = 'x-daloy-target';
+// Matched by the retry return headers exchange. RabbitMQ ignores binding arguments that start with
+// "x-" when matching, so this one must not: with "x-daloy-target" every retry went to every queue.
+export const TARGET_HEADER = 'daloy-target';
 export const QUEUE_HEADER = 'x-daloy-queue';
 export const ERROR_HEADER = 'x-daloy-error';
 

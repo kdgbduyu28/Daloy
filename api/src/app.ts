@@ -10,6 +10,9 @@ import { deadLetterRoutes } from './dead-letters/routes.js';
 import { orderRoutes } from './orders/routes.js';
 import { hookRoutes } from './inbound/routes.js';
 import { opsRoutes } from './ops/routes.js';
+import { connectionActionRoutes } from './ops/connection-actions.js';
+import { dashboardRoutes, type QueueDepth } from './ops/dashboard-routes.js';
+import { mappingRoutes } from './mappings/routes.js';
 import type { DB } from './db/schema.js';
 import type { ChaosOptions } from './sim/chaos.js';
 import { registerSimulators } from './sim/index.js';
@@ -18,10 +21,17 @@ export interface AppDeps {
   config: Config;
   /** Optional only so the scaffold tests can run without a database. */
   db?: Kysely<DB>;
+  /**
+   * The simulators' own pool. Consumers hold a main-pool connection while they call a partner, so
+   * an in-process simulator sharing that pool could wait for a connection that never frees.
+   */
+  simDb?: Kysely<DB>;
   /** Tests inject a random source and short timeouts for simulator chaos. */
   simChaos?: ChaosOptions;
   /** Clock for webhook timestamp checks (tests move simulated time). */
   now?: () => Date;
+  /** Queue depths for the overview (main.ts reads them through the broker). */
+  queueDepths?: () => Promise<QueueDepth[]>;
 }
 
 declare module 'fastify' {
@@ -71,9 +81,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await app.register(authRoutes);
     await app.register(deadLetterRoutes);
     await app.register(orderRoutes);
+    app.decorate('queueDepths', deps.queueDepths ?? null);
     await app.register(opsRoutes);
+    await app.register(dashboardRoutes);
+    await app.register(connectionActionRoutes);
+    await app.register(mappingRoutes);
     await app.register(hookRoutes, { now: deps.now });
-    if (deps.config.sim.enabled) await registerSimulators(app, { db: deps.db, config: deps.config.sim, chaos: deps.simChaos });
+    if (deps.config.sim.enabled) await registerSimulators(app, { db: deps.simDb ?? deps.db, config: deps.config.sim, chaos: deps.simChaos });
   }
 
   return app;

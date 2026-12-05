@@ -5,6 +5,7 @@ import { authed, requireRole } from '../auth/guard.js';
 import { withScope } from '../db/scope.js';
 import { syncInventory } from '../inventory/sync.js';
 import { topologyNames } from '../messaging/topology.js';
+import { SECRET_FIELDS } from './connection-actions.js';
 
 const IdParams = Type.Object({ id: Type.Integer({ minimum: 1 }) });
 
@@ -27,7 +28,7 @@ export const opsRoutes: FastifyPluginAsyncTypebox = async (app) => {
         .orderBy('connections.name')
         .execute(),
     );
-    return { items };
+    return { items: items.map((c) => ({ ...c, secretFields: SECRET_FIELDS[c.system] })) };
   });
 
   app.get(

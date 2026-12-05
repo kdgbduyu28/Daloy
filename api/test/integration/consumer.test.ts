@@ -8,6 +8,8 @@ import { PermanentError } from '../../src/messaging/errors.js';
 import { ERROR_HEADER, QUEUE_HEADER } from '../../src/messaging/topology.js';
 import { collect, testBroker, type TestBroker } from '../helpers/broker.js';
 import { appDb, ownerDb, resetDb } from '../helpers/db.js';
+import { createDb } from '../../src/db/client.js';
+import { requireEnv } from '../helpers/config.js';
 
 const sys = { kind: 'system' } as const;
 let db: Kysely<DB>;
@@ -145,4 +147,35 @@ test('the handler runs inside the message correlation context', async () => {
   await send(newEnvelope('test.work', {}, { correlationId: 'order-77' }));
   await until(() => seenCorrelation !== undefined);
   expect(seenCorrelation).toBe('order-77');
+});
+
+test('the failure hook runs after the handler transaction ends, so it cannot deadlock a full pool', async () => {
+  // One connection: a hook that ran inside the handler's transaction would wait for a second forever.
+  const tiny = createDb(requireEnv('TEST_DATABASE_URL'), 1);
+  const hooked: string[] = [];
+  try {
+    stops.push(
+      await startConsumer(
+        { db: tiny, broker: tb.broker, names: tb.names, maxAttempts: 5 },
+        tb.workQueue,
+        'test-consumer',
+        async () => {
+          throw new Error('carrier answered 500');
+        },
+        {
+          onFailure: async (env, err) => {
+            await withScope(tiny, sys, (tx) => audit(tx, { actorId: null, action: 'test.failure_recorded', targetType: 'message', targetId: env.messageId }));
+            hooked.push((err as Error).message);
+          },
+        },
+      ),
+    );
+    await send(newEnvelope('test.work', {}));
+    await until(() => hooked.length >= 1, 3000);
+    expect(hooked[0]).toBe('carrier answered 500');
+    await until(async () => (await events()).some((e) => e.event === 'retried'), 3000);
+  } finally {
+    for (const s of stops.splice(0)) await s();
+    await tiny.destroy();
+  }
 });

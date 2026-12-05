@@ -1,5 +1,5 @@
 import { newEnvelope } from '../../src/messaging/envelope.js';
-import { declareTopology } from '../../src/messaging/topology.js';
+import { declareTopology, TARGET_HEADER } from '../../src/messaging/topology.js';
 import { collect, FAST_DELAYS, testBroker, type TestBroker } from '../helpers/broker.js';
 
 let tb: TestBroker;
@@ -37,7 +37,7 @@ test('a message in tier 0 returns to its work queue after the TTL', async () => 
   const env = newEnvelope('test.work', { n: 2 });
   const started = Date.now();
   await tb.broker.publish({ exchange: '', routingKey: tb.names.tierQueues[0]! }, env, {
-    'x-daloy-target': tb.workQueue,
+    [TARGET_HEADER]: tb.workQueue,
   });
   const [m] = await c.waitFor(1, 2000);
   expect(m!.env!.messageId).toBe(env.messageId);
@@ -53,4 +53,27 @@ test('reconnects after the connection drops and keeps consuming', async () => {
   const got = await c.waitFor(1, 10_000);
   expect(got[0]!.env!.messageId).toBe(env.messageId);
   await c.stop();
+});
+
+test('a retried message returns only to its own work queue, not to every queue', async () => {
+  const other = `${tb.prefix}.other.work`;
+  await tb.broker.setup(async (ch) => {
+    await declareTopology(ch, tb.prefix, FAST_DELAYS, [
+      { name: tb.workQueue, bindings: [{ exchange: 'commands', routingKey: 'test.work' }] },
+      { name: other, bindings: [{ exchange: 'commands', routingKey: 'other.work' }] },
+    ]);
+  });
+  const mine = await collect(tb.broker, tb.workQueue);
+  const theirs = await collect(tb.broker, other);
+  try {
+    const env = newEnvelope('test.work', { n: 3 });
+    await tb.broker.publish({ exchange: '', routingKey: tb.names.tierQueues[0]! }, env, { [TARGET_HEADER]: tb.workQueue });
+    await mine.waitFor(1, 2000);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(theirs.got).toHaveLength(0);
+  } finally {
+    await mine.stop();
+    await theirs.stop();
+    await tb.broker.setup(async (ch) => void (await ch.deleteQueue(other)));
+  }
 });

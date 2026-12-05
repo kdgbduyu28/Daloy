@@ -2,6 +2,7 @@ import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { audit } from '../audit.js';
 import { authed, requireRole } from '../auth/guard.js';
+import type { OrderChannel } from '../db/schema.js';
 import { withScope } from '../db/scope.js';
 import { newEnvelope } from '../messaging/envelope.js';
 import { enqueue } from '../messaging/outbox.js';
@@ -15,6 +16,9 @@ const Status = Type.Union(
 );
 const IdParams = Type.Object({ id: Type.String({ format: 'uuid' }) });
 
+/** Timeline entries a brand sees in the client portal. */
+const CLIENT_TIMELINE = new Set(['received', 'hold', 'held', 'running', 'wms_accepted', 'packed', 'labelled', 'shipped', 'fulfilled', 'tracking', 'cancel_requested', 'cancelled', 'return_expected', 'completed', 'backorder']);
+
 export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const db = app.db;
   const names = topologyNames(app.config.amqpPrefix, app.config.retryDelaysMs.length);
@@ -27,18 +31,34 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       preHandler: anyone,
       schema: {
         tags: ['orders'],
-        querystring: Type.Object({ status: Type.Optional(Status), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })) }),
+        querystring: Type.Object({
+          status: Type.Optional(Status),
+          tenant: Type.Optional(Type.String({ format: 'uuid' })),
+          channel: Type.Optional(Type.Union(['shopify', 'palengke', 'retailer', 'api'].map((c) => Type.Literal(c)))),
+          q: Type.Optional(Type.String({ maxLength: 100 })),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
+          before: Type.Optional(Type.String({ format: 'date-time' })),
+        }),
       },
     },
     async (req) => {
       const { scope } = authed(req);
       const items = await withScope(db, scope, (tx) => {
+        const f = req.query;
         let q = tx
           .selectFrom('orders')
-          .select(['id', 'tenant_id as tenantId', 'channel', 'channel_order_number as channelOrderNumber', 'status', 'hold_reason as holdReason', 'total_minor as totalMinor', 'received_at as receivedAt', 'updated_at as updatedAt'])
-          .orderBy('received_at', 'desc')
-          .limit(req.query.limit ?? 50);
-        if (req.query.status) q = q.where('status', '=', req.query.status as never);
+          .innerJoin('tenants', 'tenants.id', 'orders.tenant_id')
+          .select(['orders.id', 'orders.tenant_id as tenantId', 'tenants.name as tenantName', 'orders.channel', 'orders.channel_order_number as channelOrderNumber', 'orders.status', 'orders.hold_reason as holdReason', 'orders.total_minor as totalMinor', 'orders.received_at as receivedAt', 'orders.updated_at as updatedAt'])
+          .orderBy('orders.received_at', 'desc')
+          .limit(f.limit ?? 50);
+        if (f.status) q = q.where('orders.status', '=', f.status as never);
+        if (f.tenant) q = q.where('orders.tenant_id', '=', f.tenant);
+        if (f.channel) q = q.where('orders.channel', '=', f.channel as OrderChannel);
+        if (f.before) q = q.where('orders.received_at', '<', new Date(f.before));
+        if (f.q?.trim()) {
+          const like = `%${f.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+          q = q.where((eb) => eb.or([eb('orders.channel_order_number', 'ilike', like), eb('orders.channel_order_id', 'ilike', like)]));
+        }
         return q.execute();
       });
       return { items };
@@ -55,10 +75,18 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
         ? await tx.selectFrom('workflow_steps').select(['step', 'kind', 'attempt', 'status', 'started_at as startedAt', 'finished_at as finishedAt', 'error']).where('run_id', '=', run.id).orderBy('id').execute()
         : [];
       const timeline = await tx.selectFrom('order_timeline').select(['at', 'kind', 'message', 'detail']).where('order_id', '=', order.id).orderBy('id').execute();
-      return { order, run, steps, timeline };
+      const tracking = await tx.selectFrom('tracking').select(['tracking_number as trackingNumber', 'shipment', 'status', 'events', 'updated_at as updatedAt']).where('order_id', '=', order.id).orderBy('shipment').execute();
+      // Every message for this order, joined by correlation id (internal scopes only: RLS on
+      // message_events lets clients see their tenant's rows, but they are internal detail).
+      const messages =
+        scope.kind === 'client'
+          ? []
+          : await tx.selectFrom('message_events').select(['at', 'type', 'event', 'queue', 'attempt', 'message_id as messageId', 'detail']).where('correlation_id', '=', order.id).orderBy('id').execute();
+      return { order, run, steps, timeline, tracking, messages };
     });
     if (!found) return reply.code(404).send({ error: 'not_found' });
-    const { order: o, run, steps, timeline } = found;
+    const { order: o, run, steps, timeline, tracking, messages } = found;
+    const client = scope.kind === 'client';
     const ctx = (run?.context ?? {}) as { shipments?: unknown[]; returnExpected?: boolean };
     return {
       id: o.id,
@@ -74,7 +102,12 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       totalMinor: o.total_minor,
       placedAt: o.placed_at,
       receivedAt: o.received_at,
-      run: run && {
+      tracking,
+      // The client portal shows the brand's order and its progress, not Daloy's internals.
+      ...(client
+        ? { timeline: timeline.filter((t) => CLIENT_TIMELINE.has(t.kind)).map(({ detail: _d, ...t }) => t), steps: [], messages: [], run: null }
+        : { timeline, steps, messages }),
+      run: client ? null : run && {
         id: run.id,
         state: run.state,
         currentStep: run.current_step,
@@ -83,8 +116,6 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
         shipments: ctx.shipments ?? [],
         returnExpected: !!ctx.returnExpected,
       },
-      steps,
-      timeline,
     };
   });
 

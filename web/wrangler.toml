@@ -1,0 +1,8 @@
+# Cloudflare Pages (direct upload): npm run build && npx wrangler pages deploy
+name = "daloy"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"
+
+[vars]
+# The Pages Function in functions/api forwards /api/* here, so the session cookie stays first-party.
+API_ORIGIN = "https://daloy-api.onrender.com"
