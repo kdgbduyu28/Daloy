@@ -1,6 +1,8 @@
-import amqp, { type Channel, type ChannelModel, type ConfirmChannel, type ConsumeMessage } from 'amqplib';
+import { randomUUID } from 'node:crypto';
+import amqp, { type Channel, type ChannelModel, type ConfirmChannel, type ConsumeMessage, type Message } from 'amqplib';
 import type { Broker, PublishTarget, RawMessage } from './broker.js';
 import type { Envelope } from './envelope.js';
+import { BrokerUnavailableError, UnroutableError } from './errors.js';
 
 interface Subscription {
   queue: string;
@@ -11,32 +13,48 @@ interface Subscription {
   stopped: boolean;
 }
 
+export interface AmqpBrokerOptions {
+  onReconnect?: () => Promise<void>;
+  log?: (msg: string, err?: unknown) => void;
+  /** How long a publish waits for a lost connection to come back. Default 10 s. */
+  publishTimeoutMs?: number;
+}
+
+const PUB_ID = 'x-daloy-pub-id';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * RabbitMQ adapter: one connection, one confirm channel for publishing,
- * one channel per consumer. Reconnects on its own after a drop (backoff 1 s
- * doubling to 30 s), re-runs onReconnect (topology), and resumes consumers.
- * Publishes made while disconnected wait for the reconnect.
+ * one channel per consumer.
+ *
+ * - Every publish is `mandatory`: if no queue would receive it, the broker
+ *   returns it and the publish rejects with UnroutableError instead of the
+ *   message vanishing.
+ * - A dropped connection reconnects with backoff (1 s doubling to 30 s),
+ *   re-runs onReconnect (topology) and resumes consumers. A channel the
+ *   broker closes on its own (a 404, an ack timeout) is reopened.
+ * - A publish made while disconnected waits up to publishTimeoutMs, then
+ *   rejects with BrokerUnavailableError, so callers never hold a database
+ *   transaction open for the whole outage.
  */
 export class AmqpBroker implements Broker {
-  private conn!: ChannelModel;
-  private pub!: ConfirmChannel;
+  private conn: ChannelModel | null = null;
+  private pub: ConfirmChannel | null = null;
+  private pubOpening: Promise<ConfirmChannel> | null = null;
   private ready!: Promise<void>;
   private closing = false;
   /** True while reconnect() runs onReconnect: setup() must not wait for `ready` then, or it deadlocks. */
   private reconnecting = false;
   private readonly subs = new Set<Subscription>();
+  private readonly returned = new Set<string>();
+  private readonly live = new Set<ChannelModel>();
 
   private constructor(
     private readonly url: string,
-    private readonly opts: { onReconnect?: () => Promise<void>; log?: (msg: string, err?: unknown) => void },
+    private readonly opts: AmqpBrokerOptions,
   ) {}
 
-  static async connect(
-    url: string,
-    opts: { onReconnect?: () => Promise<void>; log?: (msg: string, err?: unknown) => void } = {},
-  ): Promise<AmqpBroker> {
+  static async connect(url: string, opts: AmqpBrokerOptions = {}): Promise<AmqpBroker> {
     const b = new AmqpBroker(url, opts);
     b.ready = b.open();
     await b.ready;
@@ -44,16 +62,22 @@ export class AmqpBroker implements Broker {
   }
 
   private async open(): Promise<void> {
-    this.conn = await amqp.connect(this.url);
-    this.conn.on('error', (err) => this.log('amqp connection error', err));
-    this.conn.on('close', () => {
-      if (this.closing) return;
+    const conn = await amqp.connect(this.url);
+    this.live.add(conn);
+    conn.on('error', (err) => this.log('amqp connection error', err));
+    conn.on('close', () => {
+      this.live.delete(conn);
+      // Ignore closes of connections we already replaced (or are shutting down).
+      if (this.closing || conn !== this.conn) return;
+      this.conn = null;
+      this.pub = null;
       this.log('amqp connection lost; reconnecting');
       this.ready = this.reconnect();
       this.ready.catch(() => undefined);
     });
-    this.pub = await this.conn.createConfirmChannel();
-    this.pub.on('error', (err) => this.log('amqp publish channel error', err));
+    this.conn = conn;
+    this.pub = null;
+    await this.publishChannel();
   }
 
   private async reconnect(): Promise<void> {
@@ -73,6 +97,11 @@ export class AmqpBroker implements Broker {
         return;
       } catch (err) {
         this.log(`amqp reconnect failed; retrying in ${delay} ms`, err);
+        // Close the half-set-up connection so retries never pile up connections.
+        const stale = this.conn;
+        this.conn = null;
+        this.pub = null;
+        if (stale) await stale.close().catch(() => undefined);
         await sleep(delay);
         delay = Math.min(delay * 2, 30_000);
       }
@@ -84,10 +113,52 @@ export class AmqpBroker implements Broker {
     else if (!process.env.VITEST) console.warn(msg, err ?? '');
   }
 
+  /** Wait for the connection, but no longer than the publish timeout. */
+  private async whenReady(): Promise<ChannelModel> {
+    if (!this.reconnecting) {
+      const ms = this.opts.publishTimeoutMs ?? 10_000;
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new BrokerUnavailableError(`broker unavailable for ${ms} ms`)), ms);
+      });
+      try {
+        await Promise.race([this.ready, timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!this.conn) throw new BrokerUnavailableError('broker unavailable');
+    return this.conn;
+  }
+
+  /** The confirm channel, reopened if the broker closed it (e.g. after a 404 on a missing exchange). */
+  private async publishChannel(): Promise<ConfirmChannel> {
+    if (this.pub) return this.pub;
+    this.pubOpening ??= (async () => {
+      const conn = this.conn;
+      if (!conn) throw new BrokerUnavailableError('broker unavailable');
+      const ch = await conn.createConfirmChannel();
+      ch.on('error', (err) => this.log('amqp publish channel error', err));
+      ch.on('close', () => {
+        if (this.pub === ch) this.pub = null;
+      });
+      ch.on('return', (msg: Message) => {
+        const id = msg.properties.headers?.[PUB_ID];
+        if (typeof id === 'string') this.returned.add(id);
+      });
+      this.pub = ch;
+      return ch;
+    })().finally(() => {
+      this.pubOpening = null;
+    });
+    return this.pubOpening;
+  }
+
   /** Run admin work (topology) on a short-lived channel. */
   async setup(fn: (ch: Channel) => Promise<void>): Promise<void> {
-    if (!this.reconnecting) await this.ready;
-    const ch = await this.conn.createChannel();
+    const conn = await this.whenReady();
+    const ch = await conn.createChannel();
+    ch.on('error', (err) => this.log('amqp setup channel error', err));
     try {
       await fn(ch);
     } finally {
@@ -113,16 +184,36 @@ export class AmqpBroker implements Broker {
     headers: Record<string, string>,
     props: { messageId?: string; correlationId?: string; type?: string },
   ): Promise<void> {
-    await this.ready;
-    await new Promise<void>((resolve, reject) => {
-      this.pub.publish(
-        target.exchange,
-        target.routingKey,
-        body,
-        { ...props, headers, persistent: true, contentType: 'application/json' },
-        (err) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve()),
-      );
-    });
+    await this.whenReady();
+    const ch = await this.publishChannel();
+    const pubId = randomUUID();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        try {
+          ch.publish(
+            target.exchange,
+            target.routingKey,
+            body,
+            {
+              ...props,
+              headers: { ...headers, [PUB_ID]: pubId },
+              persistent: true,
+              mandatory: true,
+              contentType: 'application/json',
+            },
+            (err) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve()),
+          );
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+      // RabbitMQ sends basic.return before the confirm, so the flag is set by now.
+      if (this.returned.has(pubId)) {
+        throw new UnroutableError(`no queue receives ${target.exchange || '(default)'} / ${target.routingKey}`);
+      }
+    } finally {
+      this.returned.delete(pubId);
+    }
   }
 
   async consume(
@@ -132,7 +223,7 @@ export class AmqpBroker implements Broker {
   ): Promise<() => Promise<void>> {
     const sub: Subscription = { queue, onMessage, prefetch: opts.prefetch ?? 10, channel: null, tag: null, stopped: false };
     this.subs.add(sub);
-    await this.ready;
+    await this.whenReady();
     await this.subscribe(sub);
     return async () => {
       sub.stopped = true;
@@ -143,8 +234,27 @@ export class AmqpBroker implements Broker {
   }
 
   private async subscribe(sub: Subscription): Promise<void> {
-    const ch = await this.conn.createChannel();
+    const conn = this.conn;
+    if (!conn) throw new BrokerUnavailableError('broker unavailable');
+    const ch = await conn.createChannel();
     ch.on('error', (err) => this.log(`amqp consumer channel error (${sub.queue})`, err));
+    ch.on('close', () => {
+      // A channel closed on its own while the connection is still up: reopen it.
+      // (If the whole connection went, reconnect() resubscribes everyone.)
+      if (sub.stopped || this.closing || sub.channel !== ch || this.conn !== conn) return;
+      sub.channel = null;
+      void (async () => {
+        for (let delay = 500; !sub.stopped && !this.closing && this.conn === conn; delay = Math.min(delay * 2, 30_000)) {
+          try {
+            await this.subscribe(sub);
+            return;
+          } catch (err) {
+            this.log(`resubscribe to ${sub.queue} failed; retrying`, err);
+            await sleep(delay);
+          }
+        }
+      })();
+    });
     await ch.prefetch(sub.prefetch);
     sub.channel = ch;
     const { consumerTag } = await ch.consume(sub.queue, (msg) => {
@@ -167,7 +277,7 @@ export class AmqpBroker implements Broker {
     try {
       await sub.onMessage(raw);
     } catch (err) {
-      // The handler could not even reroute the message (e.g. the retry publish failed).
+      // The handler could not even reroute the message (e.g. the broker went away mid-way).
       // Put it back after a pause rather than lose it or spin on it.
       this.log(`consumer for ${sub.queue} failed; requeueing`, err);
       if (!settled) {
@@ -184,9 +294,24 @@ export class AmqpBroker implements Broker {
 
   /** Test hook: drop the connection as a network failure would. */
   async __dropConnection(): Promise<void> {
-    await this.conn.close();
+    await this.conn?.close();
     await sleep(50);
     await this.ready;
+  }
+
+  /** Test hook: close every consumer channel, as a broker-side channel error would. */
+  async __closeConsumerChannels(): Promise<void> {
+    for (const s of this.subs) await s.channel?.close().catch(() => undefined);
+  }
+
+  /** Test hook: behave as if the connection were down and not coming back. */
+  __simulateOutage(): void {
+    this.ready = new Promise<void>(() => undefined);
+  }
+
+  /** Test hook: connections opened and not yet closed. */
+  __liveConnections(): number {
+    return this.live.size;
   }
 
   async close(): Promise<void> {
@@ -196,6 +321,6 @@ export class AmqpBroker implements Broker {
       await s.channel?.close().catch(() => undefined);
     }
     this.subs.clear();
-    await this.conn.close().catch(() => undefined);
+    for (const c of [...this.live]) await c.close().catch(() => undefined);
   }
 }

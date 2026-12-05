@@ -1,0 +1,55 @@
+# Migrate Neon, then have Render build and roll out the API.
+name: Deploy API
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Skipped until the cloud resources in docs/deploy.md exist and the repo variable DALOY_DEPLOYED=true.
+    if: vars.DALOY_DEPLOYED == 'true' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Migrate database
+        working-directory: api
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          npm ci
+          npx tsx src/db/migrate.ts
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK&ref=$SHA" > /dev/null
+      - name: Wait for the new version
+        env:
+          API_ORIGIN: ${{ secrets.API_ORIGIN }}
+        run: |
+          # A free-plan build takes a few minutes; /health reports the live commit.
+          for i in $(seq 1 60); do
+            if curl -fsS "$API_ORIGIN/health" | grep -q "\"$SHA\""; then echo "live: $SHA"; exit 0; fi
+            sleep 15
+          done
+          echo "Render didn't go live with $SHA within 15 minutes; check the Render dashboard" >&2
+          exit 1

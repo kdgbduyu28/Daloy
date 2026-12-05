@@ -1,0 +1,31 @@
+# Render Blueprint: Daloy's API as a free web service.
+# Render → New → Blueprint → pick this repo. It asks for the values marked sync: false.
+services:
+  - type: web
+    name: daloy-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: api
+    buildCommand: npm ci
+    startCommand: npm start
+    # GitHub Actions migrates the database first, then calls the deploy hook.
+    autoDeployTrigger: off
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false # Neon, as daloy_app (row-level security applies)
+      - key: MIGRATION_DATABASE_URL
+        sync: false # Neon, as the owner role (only used by migrations)
+      - key: AMQP_URL
+        sync: false # CloudAMQP Little Lemur AMQP URL (amqps://…)
+      - key: AMQP_PREFIX
+        value: daloy
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        value: https://daloy.pages.dev
+      - key: DEMO_MODE
+        value: "true"

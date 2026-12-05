@@ -1,0 +1,57 @@
+# Deploying Daloy (₱0)
+
+The API runs on Render's free plan, the database on Neon's free plan, and RabbitMQ on
+CloudAMQP's free Little Lemur plan. GitHub Actions migrates the database and then calls Render's
+deploy hook after CI passes on `main`.
+
+## 1. Neon (database)
+
+1. In the Neon console, create a project `daloy` (region: AWS Singapore).
+2. In the SQL editor (as the project owner), create the runtime role. It must **not** bypass
+   row-level security, so create it with SQL rather than in the console:
+
+   ```sql
+   create role daloy_app login nobypassrls password '<generate one>';
+   grant connect on database neondb to daloy_app;
+   ```
+
+3. Copy two connection strings (pooled is fine), with `sslmode=require`:
+   - owner: `MIGRATION_DATABASE_URL`
+   - `daloy_app`: `DATABASE_URL`
+
+## 2. CloudAMQP (RabbitMQ)
+
+1. Create a free account and an instance on the **Little Lemur** plan (no card), region close to
+   Singapore.
+2. Copy the instance's AMQP URL (`amqps://…`): `AMQP_URL`.
+
+## 3. Render (API)
+
+1. Render → New → Blueprint → pick the `Daloy` repo. Fill in `DATABASE_URL`,
+   `MIGRATION_DATABASE_URL` and `AMQP_URL` when asked.
+2. In the service's settings, copy the **Deploy Hook** URL.
+
+## 4. GitHub
+
+Repository secrets:
+
+| Secret | Value |
+|---|---|
+| `MIGRATION_DATABASE_URL` | Neon owner connection string |
+| `RENDER_DEPLOY_HOOK` | Render deploy hook URL |
+| `API_ORIGIN` | `https://daloy-api.onrender.com` (or the URL Render gives) |
+
+Then set the repository **variable** `DALOY_DEPLOYED=true`. The next green CI run on `main`
+deploys; you can also run "Deploy API" by hand from the Actions tab.
+
+## 5. Seed the demo users
+
+Once, from a machine with the Neon `daloy_app` URL:
+
+```bash
+cd api
+DATABASE_URL='<daloy_app url>' SEED_PASSWORD='<choose one>' npm run seed
+```
+
+The free Render service sleeps after about 15 minutes idle; the first request wakes it in
+roughly a minute.

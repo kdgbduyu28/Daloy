@@ -25,8 +25,14 @@ export interface ConsumerDeps {
  *   so a duplicate delivery is skipped and a failed attempt leaves no record;
  * - transient failure: republished to the retry tier for this attempt (30 s, 2 min, …);
  * - PermanentError or the last attempt: published to parking;
- * - the original is acked only after the reroute is confirmed. If the reroute
- *   itself fails, the error propagates and the broker adapter requeues it.
+ * - the original is acked only after the handler's commit or the reroute's
+ *   publish is confirmed. If the reroute publish itself fails, the error
+ *   propagates and the broker adapter requeues the original.
+ * - The ack is outside the error handling: a failed ack (channel closed) must
+ *   never be mistaken for a handler failure and rerouted.
+ * - Event-log rows for retries and parking are best effort: once the reroute
+ *   is confirmed, a database outage must not cause the original to be requeued
+ *   and published again (which would multiply messages).
  */
 export async function startConsumer<P>(
   deps: ConsumerDeps,
@@ -49,6 +55,7 @@ export async function startConsumer<P>(
     }
 
     await runWithContext({ correlationId: env.correlationId, tenantId: env.tenantId }, async () => {
+      let failed: unknown = null;
       try {
         await withScope(db, { kind: 'system' }, async (tx) => {
           const fresh = await tx
@@ -64,12 +71,20 @@ export async function startConsumer<P>(
           await handler(tx, env);
           await logEvent(tx, { env, event: 'consumed', queue });
         });
-        raw.ack();
       } catch (err) {
-        await reroute(env, err);
-        raw.ack();
+        failed = err;
       }
+      if (failed !== null) await reroute(env, failed);
+      raw.ack();
     });
+  }
+
+  async function bestEffortLog(env: Envelope<P>, event: 'parked' | 'retried', detail: object): Promise<void> {
+    try {
+      await withScope(db, { kind: 'system' }, (tx) => logEvent(tx, { env, event, queue, detail }));
+    } catch {
+      /* the message itself is safely rerouted; only its timeline entry is missing */
+    }
   }
 
   async function reroute(env: Envelope<P>, err: unknown): Promise<void> {
@@ -84,18 +99,14 @@ export async function startConsumer<P>(
 
     if (permanent || env.attempt >= maxAttempts) {
       await broker.publish(parking, next, { [QUEUE_HEADER]: queue });
-      await withScope(db, { kind: 'system' }, (tx) =>
-        logEvent(tx, { env: next, event: 'parked', queue, detail: { error: failure.error, permanent } }),
-      );
+      await bestEffortLog(next, 'parked', { error: failure.error, permanent });
       return;
     }
 
     const tier = names.tierQueues[env.attempt - 1] ?? names.tierQueues.at(-1)!;
     const retry: Envelope<P> = { ...next, attempt: env.attempt + 1 };
     await broker.publish({ exchange: '', routingKey: tier }, retry, { [TARGET_HEADER]: queue });
-    await withScope(db, { kind: 'system' }, (tx) =>
-      logEvent(tx, { env: next, event: 'retried', queue, detail: { error: failure.error, tier } }),
-    );
+    await bestEffortLog(next, 'retried', { error: failure.error, tier });
   }
 
   return broker.consume(queue, onMessage);

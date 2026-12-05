@@ -46,6 +46,9 @@ export function newEnvelope<P>(
   return env;
 }
 
+// messageId and tenantId go into uuid columns: anything else could never be stored.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function parseEnvelope(buf: Buffer): Envelope {
   let v: unknown;
   try {
@@ -58,6 +61,8 @@ export function parseEnvelope(buf: Buffer): Envelope {
     !e ||
     typeof e !== 'object' ||
     typeof e.messageId !== 'string' ||
+    !UUID.test(e.messageId) ||
+    (e.tenantId != null && (typeof e.tenantId !== 'string' || !UUID.test(e.tenantId))) ||
     typeof e.type !== 'string' ||
     typeof e.correlationId !== 'string' ||
     typeof e.attempt !== 'number' ||

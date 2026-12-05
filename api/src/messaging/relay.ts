@@ -3,13 +3,17 @@ import type { DB } from '../db/schema.js';
 import { withScope } from '../db/scope.js';
 import type { Broker } from './broker.js';
 import type { Envelope } from './envelope.js';
+import { UnroutableError } from './errors.js';
 import { logEvent } from './events-log.js';
+import { insertDeadLetter } from './parking.js';
 
 /**
  * Publish one batch of unsent outbox rows, oldest first. Rows are locked with
  * SKIP LOCKED, so two relays (e.g. old and new process during a deploy) never
  * take the same row. A crash after the broker confirms but before the commit
  * republishes those rows; consumers dedupe by messageId.
+ * A row no queue would receive becomes a dead letter (error 'unroutable')
+ * instead of vanishing or blocking the rows behind it.
  */
 export async function relayOnce(db: Kysely<DB>, broker: Broker, batchSize = 100): Promise<number> {
   let failure: unknown = null;
@@ -30,6 +34,13 @@ export async function relayOnce(db: Kysely<DB>, broker: Broker, batchSize = 100)
       try {
         await broker.publish({ exchange: row.exchange, routingKey: row.routing_key }, env, row.headers);
       } catch (err) {
+        if (err instanceof UnroutableError) {
+          const failed = { ...env, failures: [...env.failures, { at: new Date().toISOString(), attempt: env.attempt, error: 'unroutable', permanent: true }] };
+          await insertDeadLetter(tx, row.routing_key, failed);
+          await logEvent(tx, { env, event: 'parked', queue: row.routing_key, detail: { error: 'unroutable', exchange: row.exchange } });
+          confirmed.push(row.id);
+          continue;
+        }
         failure = err; // stop here; keep what was confirmed, leave the rest for the next run
         break;
       }

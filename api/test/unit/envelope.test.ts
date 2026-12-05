@@ -39,3 +39,10 @@ test('parseEnvelope rejects non-JSON and non-envelopes', () => {
 test('UnparseableMessageError is a PermanentError', () => {
   expect(new UnparseableMessageError('x')).toBeInstanceOf(PermanentError);
 });
+
+test('parseEnvelope rejects a non-uuid messageId or tenantId', () => {
+  const good = newEnvelope('x', {});
+  expect(() => parseEnvelope(Buffer.from(JSON.stringify({ ...good, messageId: 'abc' })))).toThrow(UnparseableMessageError);
+  expect(() => parseEnvelope(Buffer.from(JSON.stringify({ ...good, tenantId: 'not-a-uuid' })))).toThrow(UnparseableMessageError);
+  expect(parseEnvelope(Buffer.from(JSON.stringify({ ...good, tenantId: null }))).tenantId).toBeNull();
+});

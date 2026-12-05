@@ -7,3 +7,13 @@ export class PermanentError extends Error {
 export class UnparseableMessageError extends PermanentError {
   override name = 'UnparseableMessageError';
 }
+
+/** The broker accepted the message but no queue was bound to receive it (it would be dropped). */
+export class UnroutableError extends Error {
+  override name = 'UnroutableError';
+}
+
+/** The broker connection is down and did not come back within the publish timeout. */
+export class BrokerUnavailableError extends Error {
+  override name = 'BrokerUnavailableError';
+}
