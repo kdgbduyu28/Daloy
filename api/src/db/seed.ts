@@ -3,6 +3,8 @@ import type { Kysely } from 'kysely';
 import { hashPassword } from '../auth/passwords.js';
 import { CLIENT_CODES, PRODUCTS } from '../demo/catalogue.js';
 import { seedSimulators } from '../sim/seed.js';
+import { seedConnections } from '../connections/seed.js';
+import { secretsKey } from '../config.js';
 import { createDb } from './client.js';
 import type { DB, UsersTable } from './schema.js';
 import { withScope } from './scope.js';
@@ -24,7 +26,11 @@ const USERS: { email: string; role: UsersTable['role']; tenant?: (typeof TENANTS
 ];
 
 /** Idempotent: upserts tenants by slug and users by email, then the simulated partners. */
-export async function seed(db: Kysely<DB>, password: string, opts: { daloyBaseUrl?: string } = {}): Promise<void> {
+export async function seed(
+  db: Kysely<DB>,
+  password: string,
+  opts: { daloyBaseUrl?: string; publicBaseUrl?: string; secretsKey?: string } = {},
+): Promise<void> {
   const passwordHash = await hashPassword(password);
   await withScope(db, { kind: 'system' }, async (tx) => {
     for (const t of TENANTS) {
@@ -65,6 +71,7 @@ export async function seed(db: Kysely<DB>, password: string, opts: { daloyBaseUr
     }
   });
   await seedSimulators(db, opts.daloyBaseUrl);
+  if (opts.secretsKey) await seedConnections(db, opts.secretsKey, opts.publicBaseUrl ?? opts.daloyBaseUrl ?? 'http://localhost:8030');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -75,7 +82,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const db = createDb(url);
-  await seed(db, password, { daloyBaseUrl: process.env.DALOY_BASE_URL });
+  // Connector credentials are sealed with the key the server uses: SECRETS_KEY, or SESSION_SECRET.
+  const env = process.env;
+  const key = env.SECRETS_KEY || env.SESSION_SECRET ? secretsKey(env, env.SESSION_SECRET ?? '') : undefined;
+  if (!key) console.warn('SECRETS_KEY / SESSION_SECRET not set: skipping partner connections');
+  await seed(db, password, { daloyBaseUrl: env.DALOY_BASE_URL, publicBaseUrl: env.PUBLIC_BASE_URL ?? env.DALOY_BASE_URL, secretsKey: key });
   await db.destroy();
   console.log('seeded Pantalan Logistics demo tenants and users');
 }

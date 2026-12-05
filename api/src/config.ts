@@ -10,6 +10,10 @@ export interface Config {
   webOrigin: string;
   retryDelaysMs: number[];
   demoMode: boolean;
+  /** Seals connector credentials at rest (SECRETS_KEY; demo fallback: derived from SESSION_SECRET). */
+  secretsKey: string;
+  /** Optional Slack incoming webhook for alerts. */
+  slackWebhookUrl: string | null;
   commit: string;
   sim: SimConfig;
 }
@@ -31,6 +35,12 @@ function parseDelays(raw: string): number[] {
   return nums;
 }
 
+export function secretsKey(env: Env, sessionSecret: string): string {
+  const k = env.SECRETS_KEY?.trim();
+  if (k && k.length < 32) throw new Error('SECRETS_KEY must be at least 32 characters');
+  return k || `derived:${sessionSecret}`;
+}
+
 export function loadConfig(env: Env): Config {
   const sessionSecret = required(env, 'SESSION_SECRET');
   if (sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
@@ -48,6 +58,8 @@ export function loadConfig(env: Env): Config {
     webOrigin: env.WEB_ORIGIN?.trim() || 'http://localhost:5190',
     retryDelaysMs: parseDelays(env.RETRY_DELAYS_MS ?? '30000,120000,600000,3600000'),
     demoMode: env.DEMO_MODE === 'true',
+    secretsKey: secretsKey(env, sessionSecret),
+    slackWebhookUrl: env.SLACK_WEBHOOK_URL?.trim() || null,
     commit: env.COMMIT?.trim() || env.RENDER_GIT_COMMIT?.trim() || 'dev',
     sim: loadSimConfig(env),
   };

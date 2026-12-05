@@ -51,6 +51,7 @@ Once, from a machine with the Neon `daloy_app` URL:
 ```bash
 cd api
 DATABASE_URL='<daloy_app url>' SEED_PASSWORD='<choose one>' \
+  SECRETS_KEY='<the same value as on Render>' \
   DALOY_BASE_URL='https://daloy-api.onrender.com' npm run seed
 ```
 

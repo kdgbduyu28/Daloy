@@ -16,6 +16,7 @@ export async function receiveOrder(
   names: TopologyNames,
   tenantId: string,
   order: CanonicalOrder,
+  opts: { cancelled?: boolean } = {},
 ): Promise<{ orderId: string; runId: string; created: boolean }> {
   const existing = async () => {
     const o = await tx
@@ -42,6 +43,7 @@ export async function receiveOrder(
       currency: order.currency,
       total_minor: order.lines.reduce((s, l) => s + l.qty * l.unitPriceMinor, 0),
       placed_at: order.placedAt,
+      ...(opts.cancelled ? { status: 'cancelled' as const } : {}),
     })
     .onConflict((oc) => oc.columns(['tenant_id', 'channel', 'channel_order_id']).doNothing())
     .returning('id')
@@ -52,7 +54,15 @@ export async function receiveOrder(
   const ctx = newFulfillmentContext({ orderId: inserted.id, tenantId, clientCode: tenant.wms_client_code, order });
   const run = await tx
     .insertInto('workflow_runs')
-    .values({ tenant_id: tenantId, type: 'fulfillment', subject_id: inserted.id, context: JSON.stringify(ctx), current_step: 'validate' })
+    .values({
+      tenant_id: tenantId,
+      type: 'fulfillment',
+      subject_id: inserted.id,
+      context: JSON.stringify(opts.cancelled ? { ...ctx, cancel: { source: 'channel' } } : ctx),
+      current_step: 'validate',
+      // Cancelled before Daloy saw it (webhooks out of order): record it, start nothing.
+      ...(opts.cancelled ? { state: 'cancelled' as const, finished_at: new Date() } : {}),
+    })
     .returning('id')
     .executeTakeFirstOrThrow();
   await addTimeline(tx, {
@@ -62,6 +72,10 @@ export async function receiveOrder(
     message: `Order ${order.channelOrderNumber} received from ${order.channel}`,
     detail: { lines: order.lines.length },
   });
+  if (opts.cancelled) {
+    await addTimeline(tx, { tenantId, orderId: inserted.id, kind: 'cancelled', message: `Cancelled in ${order.channel} before fulfilment started` });
+    return { orderId: inserted.id, runId: run.id, created: true };
+  }
   await enqueue(
     tx,
     { exchange: names.events, routingKey: eventRoutingKey('workflow.advance', tenantId) },

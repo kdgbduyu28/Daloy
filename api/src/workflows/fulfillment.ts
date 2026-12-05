@@ -1,3 +1,4 @@
+import { raiseAlert } from '../alerts/alerts.js';
 import type { OrderStatus, RunState } from '../db/schema.js';
 import { consume, release, reserve } from '../inventory/ledger.js';
 import type { CanonicalOrder, ShipTo } from '../orders/canonical.js';
@@ -113,6 +114,15 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
       completed: x.ctx.returnExpected ? 'Shipped before the cancellation could stop it: return expected' : 'Shipped and fulfilled',
     };
     if (msg[state]) await x.note(state, msg[state], { holdReason: run.hold_reason });
+    if (state === 'failed') {
+      await raiseAlert(x.tx, {
+        tenantId: x.ctx.tenantId,
+        severity: 'warning',
+        kind: 'order_needs_attention',
+        message: `Order ${x.ctx.channelOrderNumber} needs attention: ${run.hold_reason}`,
+        detail: { orderId: x.ctx.orderId },
+      });
+    }
   },
 
   async onCancelAfterCompletion(x) {

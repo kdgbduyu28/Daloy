@@ -4,6 +4,7 @@ import type { DB } from '../db/schema.js';
 import { withScope } from '../db/scope.js';
 import type { Broker, RawMessage } from './broker.js';
 import { parseEnvelope, type Envelope } from './envelope.js';
+import { raiseAlert } from '../alerts/alerts.js';
 import { ERROR_HEADER, QUEUE_HEADER, type TopologyNames } from './topology.js';
 
 const MAX_RAW = 100_000;
@@ -15,7 +16,7 @@ function storableText(body: Buffer): string {
 
 export async function insertDeadLetter(tx: Tx, queue: string, env: Envelope): Promise<void> {
   const last = env.failures.at(-1);
-  await tx
+  const inserted = await tx
     .insertInto('dead_letters')
     .values({
       queue,
@@ -29,7 +30,17 @@ export async function insertDeadLetter(tx: Tx, queue: string, env: Envelope): Pr
       failures: JSON.stringify(env.failures),
     })
     .onConflict((oc) => oc.column('message_id').where('message_id', 'is not', null).doNothing())
-    .execute();
+    .returning('id')
+    .executeTakeFirst();
+  if (inserted) {
+    await raiseAlert(tx, {
+      tenantId: env.tenantId,
+      severity: 'critical',
+      kind: 'dead_letter',
+      message: `${env.type} from ${queue} was dead-lettered: ${(last?.error ?? 'unknown error').slice(0, 300)}`,
+      detail: { deadLetterId: inserted.id, correlationId: env.correlationId },
+    });
+  }
 }
 
 export async function insertRawDeadLetter(tx: Tx, queue: string, body: Buffer, error: string): Promise<void> {

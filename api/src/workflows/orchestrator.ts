@@ -7,6 +7,9 @@ import { fulfillment } from './fulfillment.js';
 /** Event families the orchestrator listens to (routing keys are `<type>.<tenantId>`). */
 export const ORCHESTRATOR_BINDINGS = ['workflow.#', 'order.#', 'wms.#', 'carrier.#', 'channel.#'];
 
+/** Commands outside the saga: inbound webhook processing and stock pushes. */
+export const WORKER_COMMANDS = ['partner.webhook', 'channel.inventory'] as const;
+
 export const orchestratorQueue = (prefix: string) => `${prefix}.orchestrator`;
 export const commandQueue = (prefix: string, command: string) => `${prefix}.${command}`;
 
@@ -14,7 +17,7 @@ export const commandQueue = (prefix: string, command: string) => `${prefix}.${co
 export function workQueues(prefix: string): WorkQueue[] {
   return [
     { name: orchestratorQueue(prefix), bindings: ORCHESTRATOR_BINDINGS.map((routingKey) => ({ exchange: 'events' as const, routingKey })) },
-    ...COMMANDS.map((c) => ({ name: commandQueue(prefix, c), bindings: [{ exchange: 'commands' as const, routingKey: c }] })),
+    ...[...COMMANDS, ...WORKER_COMMANDS].map((c) => ({ name: commandQueue(prefix, c), bindings: [{ exchange: 'commands' as const, routingKey: c }] })),
   ];
 }
 

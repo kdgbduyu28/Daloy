@@ -338,7 +338,77 @@ export interface WorkflowStepsTable {
   detail: ColumnType<Record<string, unknown>, string | undefined, string>;
 }
 
+
+// --- Plan 4: connectors -------------------------------------------------------------------------
+
+export interface ConnectionsTable {
+  id: Generated<string>;
+  tenant_id: string | null;
+  system: SimSystem;
+  name: string;
+  base_url: string;
+  config: Json<Record<string, string>>;
+  secrets: string;
+  enabled: ColumnType<boolean, boolean | undefined, boolean>;
+  cursor: Json<Record<string, unknown>>;
+  last_success_at: NullableTimestamp;
+  last_error: string | null;
+  last_error_at: NullableTimestamp;
+  created_at: Generated<Date>;
+}
+
+export interface InboundMessagesTable {
+  id: Generated<number>;
+  connection_id: string;
+  tenant_id: string | null;
+  system: SimSystem;
+  topic: string;
+  provider_id: string;
+  headers: Json<Record<string, string>>;
+  body: string;
+  received_at: Generated<Date>;
+  processed_at: NullableTimestamp;
+  outcome: string | null;
+}
+
+export interface TrackingTable {
+  tracking_number: string;
+  tenant_id: string;
+  order_id: string;
+  shipment: number;
+  status: string;
+  events: Json<{ status: string; at: string }[]>;
+  updated_at: Timestamp;
+}
+
+export interface InventoryPushesTable {
+  connection_id: string;
+  tenant_id: string;
+  channel_sku: string;
+  available: number;
+  pushed_at: Timestamp;
+}
+
+export type AlertSeverity = 'info' | 'warning' | 'critical';
+export interface AlertsTable {
+  id: Generated<number>;
+  tenant_id: string | null;
+  severity: AlertSeverity;
+  kind: string;
+  message: string;
+  detail: Json<Record<string, unknown>>;
+  created_at: Generated<Date>;
+  sent_at: NullableTimestamp;
+  acknowledged_at: NullableTimestamp;
+  acknowledged_by: string | null;
+}
+
 export interface DB {
+  connections: ConnectionsTable;
+  inbound_messages: InboundMessagesTable;
+  tracking: TrackingTable;
+  inventory_pushes: InventoryPushesTable;
+  alerts: AlertsTable;
   orders: OrdersTable;
   order_timeline: OrderTimelineTable;
   sku_mappings: SkuMappingsTable;

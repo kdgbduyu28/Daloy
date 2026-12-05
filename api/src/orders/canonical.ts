@@ -23,6 +23,8 @@ export const CanonicalOrderSchema = Type.Object(
     lines: Type.Array(
       Type.Object({
         channelSku: Type.String({ minLength: 1, maxLength: 100 }),
+        /** The channel's own line id (a Sari PO line number is needed for ship notices). */
+        lineRef: Type.Optional(Type.String({ maxLength: 100 })),
         title: Type.Optional(Type.String({ maxLength: 300 })),
         qty: Type.Integer({ minimum: 1, maximum: 10_000 }),
         unitPriceMinor: Type.Integer({ minimum: 0 }),

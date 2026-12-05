@@ -10,6 +10,8 @@ import { declareTopology, type TopologyNames } from './messaging/topology.js';
 import { startSimClock } from './sim/clock.js';
 import { startOrchestrator, workQueues } from './workflows/orchestrator.js';
 import { startScheduler } from './workflows/scheduler.js';
+import { startWorkers } from './workers/index.js';
+import { startJobs } from './jobs.js';
 
 
 /**
@@ -33,6 +35,8 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
   const stopParking = await startParkingConsumer({ db, broker, names });
   const stopOrchestrator = await startOrchestrator({ db, broker, names, prefix: config.amqpPrefix, maxAttempts: config.retryDelaysMs.length + 1 });
   const scheduler = startScheduler(db, names, { onError: (err) => log('workflow scheduler failed; will retry', err) });
+  const stopWorkers = await startWorkers({ db, broker, names, prefix: config.amqpPrefix, maxAttempts: config.retryDelaysMs.length + 1, secretsKey: config.secretsKey });
+  const jobs = startJobs({ db, names, secretsKey: config.secretsKey }, { slackWebhookUrl: config.slackWebhookUrl, onError: (job, err) => log(`${job} failed; will retry`, err) });
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   const clock = config.sim.enabled
@@ -46,7 +50,9 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
       stopping ??= (async () => {
         await clock?.stop(); // simulated partners stop first
         await app.close(); // then stop taking requests
+        await jobs.stop();
         await scheduler.stop();
+        await stopWorkers();
         await stopOrchestrator();
         await stopParking();
         await relay.stop(); // finishes the batch in flight

@@ -74,6 +74,23 @@ Units the warehouse backorders go out as a second shipment through the same step
   the warehouse, void the label, release stock, tell the channel). If the parcel ships before the
   warehouse cancel lands, the order finishes as *return expected* instead.
 
+## Connectors
+
+Daloy talks to every partner over HTTP with credentials sealed in Postgres (AES-256-GCM, key from
+`SECRETS_KEY`). Engineers see each connection's health at `GET /api/connections`, never its secrets.
+
+- **Orders in**: Shopify webhooks (HMAC-checked, with a backup poll), Palengke polling with signed
+  requests and single-use token refresh, and Sari Retail SOAP purchase orders mapped through an
+  XSLT (`api/src/inbound/xslt`). Webhooks are stored raw, deduplicated and answered at once, then
+  processed by a worker. A cancel that arrives before its order is kept, so a late create ships nothing.
+- **Commands out**: one worker per saga command against Pantalan WMS, Bilis Express (rate-shopped,
+  cheapest service) and the channels. Every call is safe to repeat (partner references, "already
+  done" answers treated as success). 408/429/5xx and broken bodies are retried; other 4xx park.
+- **Inventory sync**: every 5 minutes (or `POST /api/inventory/sync`), stock from the WMS becomes
+  the ledger's on-hand, and only changed availability is pushed to Shopify and Palengke.
+- **Alerts**: dead letters, orders needing attention and manual steps appear at `GET /api/alerts`,
+  and in Slack when `SLACK_WEBHOOK_URL` is set.
+
 ## Local setup (no Docker)
 
 Needs Postgres.app 17 on port 5435 and Homebrew RabbitMQ.

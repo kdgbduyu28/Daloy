@@ -1,3 +1,4 @@
+import { testConfig } from './config.js';
 import { sql, type Kysely } from 'kysely';
 import { createDb } from '../../src/db/client.js';
 import type { DB } from '../../src/db/schema.js';
@@ -39,7 +40,7 @@ export interface SeedIds {
 /** Truncate, seed, and return the ids tests refer to. */
 export async function resetAndSeed(owner: Kysely<DB>, db: Kysely<DB>): Promise<SeedIds> {
   await resetDb(owner);
-  await seed(db, TEST_PASSWORD);
+  await seed(db, TEST_PASSWORD, { secretsKey: testConfig().secretsKey });
   return withScope(db, { kind: 'system' }, async (tx) => {
     const tenants = await tx.selectFrom('tenants').select(['id', 'slug']).execute();
     const users = await tx.selectFrom('users').select(['id', 'email']).execute();

@@ -25,6 +25,8 @@ services:
         value: daloy
       - key: SESSION_SECRET
         generateValue: true
+      - key: SECRETS_KEY
+        sync: false # 32+ characters; seals partner credentials. Use the same value when seeding.
       - key: WEB_ORIGIN
         value: https://daloy.pages.dev
       - key: DEMO_MODE

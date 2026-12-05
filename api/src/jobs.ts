@@ -1,0 +1,49 @@
+import { flushAlertsToSlack } from './alerts/alerts.js';
+import { pollAll, type PollDeps } from './inbound/polls.js';
+import { syncInventory } from './inventory/sync.js';
+
+export interface JobOptions {
+  slackWebhookUrl: string | null;
+  pollMs?: number;
+  inventoryMs?: number;
+  alertsMs?: number;
+  onError?: (job: string, err: unknown) => void;
+}
+
+/**
+ * Scheduled work while the service is awake (spec §5.3): channel polls, inventory sync and the
+ * Slack alert flush. Each job never overlaps itself; one API process runs them (spec §5).
+ */
+export function startJobs(d: PollDeps, o: JobOptions): { stop(): Promise<void>; runNow(job: 'poll' | 'inventory'): Promise<void> } {
+  const onError = o.onError ?? (() => undefined);
+  const jobs: Record<string, () => Promise<unknown>> = {
+    poll: () => pollAll(d, (what, err) => onError(what, err)),
+    inventory: () => syncInventory(d),
+    ...(o.slackWebhookUrl ? { alerts: () => flushAlertsToSlack(d.db, o.slackWebhookUrl!) } : {}),
+  };
+  const every: Record<string, number> = { poll: o.pollMs ?? 60_000, inventory: o.inventoryMs ?? 300_000, alerts: o.alertsMs ?? 10_000 };
+  const running = new Map<string, Promise<void>>();
+  const timers: NodeJS.Timeout[] = [];
+  let stopped = false;
+
+  const run = (name: string) => {
+    const busy = running.get(name);
+    if (busy) return busy;
+    const p = jobs[name]!()
+      .then(() => undefined, (err: unknown) => onError(name, err))
+      .finally(() => running.delete(name));
+    running.set(name, p);
+    return p;
+  };
+  for (const name of Object.keys(jobs)) {
+    timers.push(setInterval(() => !stopped && void run(name), every[name]));
+  }
+  return {
+    runNow: (job) => run(job),
+    async stop() {
+      stopped = true;
+      for (const t of timers) clearInterval(t);
+      await Promise.all(running.values());
+    },
+  };
+}
