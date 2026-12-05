@@ -38,9 +38,50 @@ export interface AuditLogTable {
   detail: Json<Record<string, unknown>>;
 }
 
+export interface OutboxTable {
+  id: Generated<number>;
+  created_at: Timestamp;
+  exchange: string;
+  routing_key: string;
+  headers: Json<Record<string, string>>;
+  envelope: Json<unknown>;
+  sent_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
+export interface ProcessedMessagesTable {
+  consumer: string;
+  message_id: string;
+  processed_at: Timestamp;
+}
+
+export type MessageEvent =
+  | 'published'
+  | 'consumed'
+  | 'skipped_duplicate'
+  | 'retried'
+  | 'parked'
+  | 'replayed'
+  | 'discarded';
+
+export interface MessageEventsTable {
+  id: Generated<number>;
+  at: Timestamp;
+  correlation_id: string;
+  message_id: string;
+  tenant_id: string | null;
+  type: string;
+  event: MessageEvent;
+  queue: string | null;
+  attempt: number;
+  detail: Json<Record<string, unknown>>;
+}
+
 export interface DB {
   tenants: TenantsTable;
   users: UsersTable;
   sessions: SessionsTable;
   audit_log: AuditLogTable;
+  outbox: OutboxTable;
+  processed_messages: ProcessedMessagesTable;
+  message_events: MessageEventsTable;
 }
