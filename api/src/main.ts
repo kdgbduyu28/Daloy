@@ -7,6 +7,7 @@ import { AmqpBroker } from './messaging/amqp-broker.js';
 import { startParkingConsumer } from './messaging/parking.js';
 import { startRelay } from './messaging/relay.js';
 import { declareTopology, type TopologyNames, type WorkQueue } from './messaging/topology.js';
+import { startSimClock } from './sim/clock.js';
 
 /** Business work queues; Plans 3–4 add theirs here. */
 export const WORK_QUEUES: WorkQueue[] = [];
@@ -32,13 +33,17 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
   const stopParking = await startParkingConsumer({ db, broker, names });
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
+  const clock = config.sim.enabled
+    ? startSimClock(db, config.sim, { onError: (tick, err) => log(`simulator ${tick} tick failed`, err) })
+    : null;
 
   let stopping: Promise<void> | null = null;
   return {
     app,
     stop() {
       stopping ??= (async () => {
-        await app.close(); // stop taking requests first
+        await clock?.stop(); // simulated partners stop first
+        await app.close(); // then stop taking requests
         await stopParking();
         await relay.stop(); // finishes the batch in flight
         await broker.close();

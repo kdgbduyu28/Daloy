@@ -29,3 +29,10 @@ services:
         value: https://daloy.pages.dev
       - key: DEMO_MODE
         value: "true"
+      # Simulated partners run in the same service under /sim (docs/partners).
+      - key: SIM_SPEED
+        value: "1"
+      - key: DALOY_BASE_URL
+        value: https://daloy-api.onrender.com
+      - key: PUBLIC_BASE_URL
+        value: https://daloy-api.onrender.com

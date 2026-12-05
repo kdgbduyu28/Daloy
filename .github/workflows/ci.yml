@@ -28,8 +28,8 @@ jobs:
       TEST_MIGRATION_DATABASE_URL: postgres://daloy_owner:owner@localhost:5432/daloy_test
       TEST_AMQP_URL: amqp://guest:guest@localhost:5672
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm

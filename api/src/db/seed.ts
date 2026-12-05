@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { Kysely } from 'kysely';
 import { hashPassword } from '../auth/passwords.js';
+import { seedSimulators } from '../sim/seed.js';
 import { createDb } from './client.js';
 import type { DB, UsersTable } from './schema.js';
 import { withScope } from './scope.js';
@@ -21,8 +22,8 @@ const USERS: { email: string; role: UsersTable['role']; tenant?: (typeof TENANTS
   { email: 'client@lakad.test', role: 'client', tenant: 'lakad' },
 ];
 
-/** Idempotent: upserts tenants by slug and users by email. */
-export async function seed(db: Kysely<DB>, password: string): Promise<void> {
+/** Idempotent: upserts tenants by slug and users by email, then the simulated partners. */
+export async function seed(db: Kysely<DB>, password: string, opts: { daloyBaseUrl?: string } = {}): Promise<void> {
   const passwordHash = await hashPassword(password);
   await withScope(db, { kind: 'system' }, async (tx) => {
     for (const t of TENANTS) {
@@ -44,6 +45,7 @@ export async function seed(db: Kysely<DB>, password: string): Promise<void> {
         .execute();
     }
   });
+  await seedSimulators(db, opts.daloyBaseUrl);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -54,7 +56,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   const db = createDb(url);
-  await seed(db, password);
+  await seed(db, password, { daloyBaseUrl: process.env.DALOY_BASE_URL });
   await db.destroy();
   console.log('seeded Pantalan Logistics demo tenants and users');
 }

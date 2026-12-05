@@ -1,3 +1,5 @@
+import { loadSimConfig, type SimConfig } from './sim/config.js';
+
 export interface Config {
   port: number;
   databaseUrl: string;
@@ -9,6 +11,7 @@ export interface Config {
   retryDelaysMs: number[];
   demoMode: boolean;
   commit: string;
+  sim: SimConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -46,5 +49,6 @@ export function loadConfig(env: Env): Config {
     retryDelaysMs: parseDelays(env.RETRY_DELAYS_MS ?? '30000,120000,600000,3600000'),
     demoMode: env.DEMO_MODE === 'true',
     commit: env.COMMIT?.trim() || env.RENDER_GIT_COMMIT?.trim() || 'dev',
+    sim: loadSimConfig(env),
   };
 }

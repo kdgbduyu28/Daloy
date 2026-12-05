@@ -3,6 +3,8 @@ import { createDb } from '../../src/db/client.js';
 import type { DB } from '../../src/db/schema.js';
 import { withScope } from '../../src/db/scope.js';
 import { seed } from '../../src/db/seed.js';
+import { resetChaosCache } from '../../src/sim/chaos.js';
+import { resetRateLimits } from '../../src/sim/rate-limit.js';
 import { requireEnv } from './config.js';
 
 export const TEST_PASSWORD = 'test-password-123';
@@ -21,8 +23,11 @@ export async function resetDb(owner: Kysely<DB>): Promise<void> {
   const { rows } = await sql<{ tablename: string }>`
     select tablename from pg_tables
     where schemaname = 'public' and tablename <> 'schema_migrations'`.execute(owner);
-  if (rows.length === 0) return;
-  const list = rows.map((r) => `"${r.tablename}"`).join(', ');
+  const sim = await sql<{ tablename: string }>`select tablename from pg_tables where schemaname = 'sim'`.execute(owner);
+  resetChaosCache();
+  resetRateLimits();
+  const list = [...rows.map((r) => `"${r.tablename}"`), ...sim.rows.map((r) => `sim."${r.tablename}"`)].join(', ');
+  if (!list) return;
   await sql.raw(`truncate ${list} restart identity cascade`).execute(owner);
 }
 

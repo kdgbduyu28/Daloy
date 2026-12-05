@@ -50,8 +50,14 @@ Once, from a machine with the Neon `daloy_app` URL:
 
 ```bash
 cd api
-DATABASE_URL='<daloy_app url>' SEED_PASSWORD='<choose one>' npm run seed
+DATABASE_URL='<daloy_app url>' SEED_PASSWORD='<choose one>' \
+  DALOY_BASE_URL='https://daloy-api.onrender.com' npm run seed
 ```
+
+The seed also creates the simulated partners' accounts (docs/partners). `DALOY_BASE_URL` is
+where they send webhooks; if Render gives the service another URL, use that here and in the
+`DALOY_BASE_URL` / `PUBLIC_BASE_URL` settings, and run the seed again (it keeps credentials and
+only updates the webhook URLs).
 
 The free Render service sleeps after about 15 minutes idle; the first request wakes it in
 roughly a minute.

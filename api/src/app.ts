@@ -8,11 +8,15 @@ import type { Config } from './config.js';
 import { currentContext, normaliseCorrelationId, runWithContext } from './context.js';
 import { deadLetterRoutes } from './dead-letters/routes.js';
 import type { DB } from './db/schema.js';
+import type { ChaosOptions } from './sim/chaos.js';
+import { registerSimulators } from './sim/index.js';
 
 export interface AppDeps {
   config: Config;
   /** Optional only so the scaffold tests can run without a database. */
   db?: Kysely<DB>;
+  /** Tests inject a random source and short timeouts for simulator chaos. */
+  simChaos?: ChaosOptions;
 }
 
 declare module 'fastify' {
@@ -32,6 +36,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     genReqId: (req) => normaliseCorrelationId(req.headers['x-correlation-id']),
+    // Fastify's default strips unknown properties; reject them instead, so a typo is a 400.
+    ajv: { customOptions: { removeAdditional: false } },
   }).withTypeProvider<TypeBoxTypeProvider>();
 
   app.decorate('config', deps.config);
@@ -59,6 +65,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.db) {
     await app.register(authRoutes);
     await app.register(deadLetterRoutes);
+    if (deps.config.sim.enabled) await registerSimulators(app, { db: deps.db, config: deps.config.sim, chaos: deps.simChaos });
   }
 
   return app;

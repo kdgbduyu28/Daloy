@@ -97,7 +97,161 @@ export interface DeadLettersTable {
   resolution: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
 }
 
+// ---- Simulated partner systems (schema `sim`, no row-level security) ----
+
+export type SimSystem = 'shopify' | 'palengke' | 'retailer' | 'wms' | 'carrier';
+type NullableTimestamp = ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+type NullableJson<T> = ColumnType<T | null, string | null | undefined, string | null>;
+
+export interface SimAccountsTable {
+  id: Generated<string>;
+  system: SimSystem;
+  tenant_slug: string | null;
+  name: string;
+  credentials: Json<Record<string, string>>;
+  webhook_url: string | null;
+  created_at: Timestamp;
+}
+
+export interface SimProductsTable {
+  id: Generated<number>;
+  tenant_slug: string;
+  channel_sku: string;
+  warehouse_sku: string;
+  title: string;
+  price_minor: number;
+  currency: ColumnType<string, string | undefined, string>;
+}
+
+export interface SimChannelStockTable {
+  account_id: string;
+  sku: string;
+  available: number;
+  updated_at: Timestamp;
+}
+
+export interface SimInventoryTable {
+  client_code: string;
+  warehouse_sku: string;
+  on_hand: number;
+  reserved: ColumnType<number, number | undefined, number>;
+  weight_grams: number;
+}
+
+export interface SimOrdersTable {
+  id: Generated<string>;
+  account_id: string;
+  external_id: string;
+  number: string;
+  status: string;
+  payload: Json<Record<string, unknown>>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export type WmsStatus = 'accepted' | 'picking' | 'packed' | 'labelled' | 'shipped' | 'cancelled';
+
+export interface WmsLine {
+  sku: string;
+  qty: number;
+}
+
+export interface WmsPacked {
+  weightGrams: number;
+  dims: { lengthCm: number; widthCm: number; heightCm: number };
+  lines: WmsLine[];
+  backordered: WmsLine[];
+}
+
+export interface SimWmsOrdersTable {
+  id: Generated<string>;
+  client_code: string;
+  external_ref: string;
+  channel_order_number: string | null;
+  lines: Json<WmsLine[]>;
+  ship_to: Json<Record<string, unknown>>;
+  status: WmsStatus;
+  packed: NullableJson<WmsPacked>;
+  label: NullableJson<{ trackingNumber: string; labelUrl: string }>;
+  next_step_at: NullableTimestamp;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export type ShipmentStatus = 'label_created' | 'picked_up' | 'in_transit' | 'out_for_delivery' | 'delivered' | 'voided';
+
+export interface SimShipmentsTable {
+  tracking_number: string;
+  client_code: string;
+  reference: string;
+  service: string;
+  parcel: Json<Record<string, unknown>>;
+  ship_to: Json<Record<string, unknown>>;
+  amount_minor: number;
+  status: ShipmentStatus;
+  events: ColumnType<{ status: ShipmentStatus; at: string }[], string | undefined, string>;
+  next_step_at: NullableTimestamp;
+  created_at: Timestamp;
+}
+
+export interface SimChaosTable {
+  id: Generated<number>;
+  system: SimSystem;
+  account_id: string | null;
+  settings: Json<Record<string, unknown>>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  created_at: Timestamp;
+}
+
+export interface SimScenarioRunsTable {
+  id: Generated<number>;
+  scenario: string;
+  started_by: string | null;
+  started_at: Timestamp;
+  ends_at: ColumnType<Date, Date | string, Date | string>;
+}
+
+export interface SimWebhookDeliveriesTable {
+  id: Generated<number>;
+  account_id: string | null;
+  system: SimSystem;
+  topic: string;
+  url: string;
+  headers: Json<Record<string, string>>;
+  body: string;
+  status: ColumnType<'pending' | 'delivered' | 'failed', 'pending' | 'delivered' | 'failed' | undefined, 'pending' | 'delivered' | 'failed'>;
+  attempts: ColumnType<number, number | undefined, number>;
+  next_attempt_at: Timestamp;
+  last_status: number | null;
+  last_error: string | null;
+  created_at: Timestamp;
+}
+
+export interface GeneratorNextOrder {
+  tenant: string;
+  system: 'shopify' | 'palengke' | 'retailer';
+  warehouseSku?: string;
+}
+
+export interface SimGeneratorStateTable {
+  id: number;
+  last_heartbeat_at: NullableTimestamp;
+  last_order_at: NullableTimestamp;
+  next_order: NullableJson<GeneratorNextOrder>;
+}
+
 export interface DB {
+  'sim.accounts': SimAccountsTable;
+  'sim.products': SimProductsTable;
+  'sim.channel_stock': SimChannelStockTable;
+  'sim.inventory': SimInventoryTable;
+  'sim.orders': SimOrdersTable;
+  'sim.wms_orders': SimWmsOrdersTable;
+  'sim.shipments': SimShipmentsTable;
+  'sim.chaos': SimChaosTable;
+  'sim.scenario_runs': SimScenarioRunsTable;
+  'sim.webhook_deliveries': SimWebhookDeliveriesTable;
+  'sim.generator_state': SimGeneratorStateTable;
   dead_letters: DeadLettersTable;
   tenants: TenantsTable;
   users: UsersTable;

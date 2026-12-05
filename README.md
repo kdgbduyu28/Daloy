@@ -38,6 +38,24 @@ real Shopify development store.
 Stack: Node 24, TypeScript, Fastify 5 + TypeBox (OpenAPI), Kysely + plain SQL migrations,
 PostgreSQL, RabbitMQ (`amqplib`), argon2 sessions, Vitest.
 
+## Simulated partners
+
+Daloy talks to five partner systems, all simulated inside the same server under `/sim/*` with
+their own data and credentials: Shopify (GraphQL + HMAC webhooks), Palengke Marketplace (a
+Shopee-style signed REST API), Sari Retail Group (SOAP/XML), Pantalan WMS (REST + webhooks) and
+Bilis Express (courier REST + tracking webhooks). Daloy reaches them only over HTTP. Their API
+docs are in [docs/partners](docs/partners/README.md).
+
+- **Chaos**: engineers can add latency, 500s, 429 storms, timeouts, truncated bodies, duplicate or
+  out-of-order webhooks, expired tokens, partial shipments and unknown SKUs, each with an expiry
+  (`PUT /api/sim/chaos`).
+- **Scenarios** (`POST /api/sim/scenarios/:name`): carrier 429 storm, Shopify outage, WMS rejects
+  an unknown SKU, customer cancels after packing.
+- **Demo orders**: about one every 20 seconds, only while someone has the dashboard open (it sends
+  `POST /api/sim/heartbeat`), so a sleeping free-tier server stays quiet.
+- Settings: `SIM_ENABLED`, `SIM_SPEED` (speeds up warehouse and courier progress),
+  `SIM_GENERATOR`, `DALOY_BASE_URL`, `PUBLIC_BASE_URL` (see `api/.env.example`).
+
 ## Local setup (no Docker)
 
 Needs Postgres.app 17 on port 5435 and Homebrew RabbitMQ.
