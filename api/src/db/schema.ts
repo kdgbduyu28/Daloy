@@ -8,6 +8,7 @@ export interface TenantsTable {
   id: Generated<string>;
   slug: string;
   name: string;
+  wms_client_code: ColumnType<string | null, string | null | undefined, string | null>;
   created_at: Timestamp;
 }
 
@@ -240,7 +241,111 @@ export interface SimGeneratorStateTable {
   next_order: NullableJson<GeneratorNextOrder>;
 }
 
+// ---- Orders, inventory and workflows ----
+
+export type OrderStatus =
+  | 'received' | 'on_hold' | 'processing' | 'partially_shipped' | 'shipped'
+  | 'cancelling' | 'cancelled' | 'return_expected' | 'needs_attention';
+export type OrderChannel = 'shopify' | 'palengke' | 'retailer' | 'api';
+
+export interface OrdersTable {
+  id: Generated<string>;
+  tenant_id: string;
+  channel: OrderChannel;
+  channel_order_id: string;
+  channel_order_number: string;
+  status: ColumnType<OrderStatus, OrderStatus | undefined, OrderStatus>;
+  hold_reason: string | null;
+  customer: Json<Record<string, unknown>>;
+  ship_to: Json<Record<string, unknown>>;
+  lines: Json<unknown[]>;
+  currency: ColumnType<string, string | undefined, string>;
+  total_minor: number;
+  placed_at: ColumnType<Date, Date | string, Date | string>;
+  received_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+export interface OrderTimelineTable {
+  id: Generated<number>;
+  tenant_id: string;
+  order_id: string;
+  at: Timestamp;
+  kind: string;
+  message: string;
+  detail: ColumnType<Record<string, unknown>, string | undefined, string>;
+}
+
+export interface SkuMappingsTable {
+  tenant_id: string;
+  channel: string;
+  channel_sku: string;
+  warehouse_sku: string;
+}
+
+export interface InventoryLevelsTable {
+  tenant_id: string;
+  warehouse_sku: string;
+  on_hand: number;
+  reserved: ColumnType<number, number | undefined, number>;
+  safety_buffer: ColumnType<number, number | undefined, number>;
+  updated_at: Timestamp;
+}
+
+export interface InventoryReservationsTable {
+  id: Generated<number>;
+  tenant_id: string;
+  order_id: string;
+  warehouse_sku: string;
+  qty: number;
+  consumed: ColumnType<number, number | undefined, number>;
+  status: ColumnType<'held' | 'consumed' | 'released', 'held' | 'consumed' | 'released' | undefined, 'held' | 'consumed' | 'released'>;
+  updated_at: Timestamp;
+}
+
+export type RunState = 'running' | 'held' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+
+export interface WorkflowRunsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  type: string;
+  subject_id: string;
+  state: ColumnType<RunState, RunState | undefined, RunState>;
+  version: ColumnType<number, number | undefined, number>;
+  context: Json<Record<string, unknown>>;
+  current_step: string | null;
+  step_attempt: ColumnType<number, number | undefined, number>;
+  waiting: ColumnType<boolean, boolean | undefined, boolean>;
+  deadline_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  hold_reason: string | null;
+  comp_queue: ColumnType<string[], string[] | undefined, string[]>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+}
+
+export interface WorkflowStepsTable {
+  id: Generated<number>;
+  tenant_id: string;
+  run_id: string;
+  step: string;
+  kind: 'forward' | 'compensation';
+  attempt: ColumnType<number, number | undefined, number>;
+  status: 'running' | 'done' | 'held' | 'failed' | 'ignored';
+  started_at: Timestamp;
+  finished_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  error: string | null;
+  detail: ColumnType<Record<string, unknown>, string | undefined, string>;
+}
+
 export interface DB {
+  orders: OrdersTable;
+  order_timeline: OrderTimelineTable;
+  sku_mappings: SkuMappingsTable;
+  inventory_levels: InventoryLevelsTable;
+  inventory_reservations: InventoryReservationsTable;
+  workflow_runs: WorkflowRunsTable;
+  workflow_steps: WorkflowStepsTable;
   'sim.accounts': SimAccountsTable;
   'sim.products': SimProductsTable;
   'sim.channel_stock': SimChannelStockTable;

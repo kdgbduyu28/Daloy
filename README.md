@@ -56,6 +56,24 @@ docs are in [docs/partners](docs/partners/README.md).
 - Settings: `SIM_ENABLED`, `SIM_SPEED` (speeds up warehouse and courier progress),
   `SIM_GENERATOR`, `DALOY_BASE_URL`, `PUBLIC_BASE_URL` (see `api/.env.example`).
 
+## Fulfillment workflow
+
+Every order runs as a saga on Daloy's own workflow engine (`api/src/workflows`): validate the
+address and SKU mappings → reserve stock → submit to the warehouse → wait for packing → buy a
+courier label → attach it in the warehouse → wait for the parcel to ship → tell the sales channel.
+Units the warehouse backorders go out as a second shipment through the same steps.
+
+- **Exactly-once effects on at-least-once messages**: each event is applied inside one Postgres
+  transaction that locks the run row and checks its version; commands leave through the outbox.
+  Duplicate and stale events are ignored, and an event that arrives early is retried later.
+- **Timeouts**: a scheduler turns passed deadlines into `workflow.timeout` events. Commands are sent
+  again up to 3 times, then the order is marked *needs attention*.
+- **Holds**: bad addresses, unmapped SKUs, missing stock and warehouse rejections put the order on
+  hold with a reason. Staff fix the cause and call `POST /api/orders/:id/resume`.
+- **Cancellation**: waits for any command in flight, then undoes what was done in order (cancel at
+  the warehouse, void the label, release stock, tell the channel). If the parcel ships before the
+  warehouse cancel lands, the order finishes as *return expected* instead.
+
 ## Local setup (no Docker)
 
 Needs Postgres.app 17 on port 5435 and Homebrew RabbitMQ.

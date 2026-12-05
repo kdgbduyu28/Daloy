@@ -6,11 +6,11 @@ import { createDb } from './db/client.js';
 import { AmqpBroker } from './messaging/amqp-broker.js';
 import { startParkingConsumer } from './messaging/parking.js';
 import { startRelay } from './messaging/relay.js';
-import { declareTopology, type TopologyNames, type WorkQueue } from './messaging/topology.js';
+import { declareTopology, type TopologyNames } from './messaging/topology.js';
 import { startSimClock } from './sim/clock.js';
+import { startOrchestrator, workQueues } from './workflows/orchestrator.js';
+import { startScheduler } from './workflows/scheduler.js';
 
-/** Business work queues; Plans 3–4 add theirs here. */
-export const WORK_QUEUES: WorkQueue[] = [];
 
 /**
  * One process runs the API, the outbox relay and the consumers (spec §5).
@@ -24,13 +24,15 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
   let names!: TopologyNames;
   const declare = () =>
     broker.setup(async (ch) => {
-      names = await declareTopology(ch, config.amqpPrefix, config.retryDelaysMs, WORK_QUEUES);
+      names = await declareTopology(ch, config.amqpPrefix, config.retryDelaysMs, workQueues(config.amqpPrefix));
     });
   const broker = await AmqpBroker.connect(config.amqpUrl, { onReconnect: declare, log });
   await declare();
 
   const relay = startRelay(db, broker, { onError: (err) => log('outbox relay failed; will retry', err) });
   const stopParking = await startParkingConsumer({ db, broker, names });
+  const stopOrchestrator = await startOrchestrator({ db, broker, names, prefix: config.amqpPrefix, maxAttempts: config.retryDelaysMs.length + 1 });
+  const scheduler = startScheduler(db, names, { onError: (err) => log('workflow scheduler failed; will retry', err) });
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   const clock = config.sim.enabled
@@ -44,6 +46,8 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
       stopping ??= (async () => {
         await clock?.stop(); // simulated partners stop first
         await app.close(); // then stop taking requests
+        await scheduler.stop();
+        await stopOrchestrator();
         await stopParking();
         await relay.stop(); // finishes the batch in flight
         await broker.close();

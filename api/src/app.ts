@@ -7,6 +7,7 @@ import { authRoutes } from './auth/routes.js';
 import type { Config } from './config.js';
 import { currentContext, normaliseCorrelationId, runWithContext } from './context.js';
 import { deadLetterRoutes } from './dead-letters/routes.js';
+import { orderRoutes } from './orders/routes.js';
 import type { DB } from './db/schema.js';
 import type { ChaosOptions } from './sim/chaos.js';
 import { registerSimulators } from './sim/index.js';
@@ -65,6 +66,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.db) {
     await app.register(authRoutes);
     await app.register(deadLetterRoutes);
+    await app.register(orderRoutes);
     if (deps.config.sim.enabled) await registerSimulators(app, { db: deps.db, config: deps.config.sim, chaos: deps.simChaos });
   }
 

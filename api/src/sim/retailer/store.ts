@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { DB } from '../../db/schema.js';
 import { accountById, money, nextOrderNumber } from '../accounts.js';
-import { CITIES, RETAIL_BRANCHES, STREETS } from '../catalogue.js';
+import { CITIES, RETAIL_BRANCHES, STREETS } from '../../demo/catalogue.js';
 import { loadLines, SimInputError, type SimOrderRef } from '../channels.js';
 import { simSignatureHeaders } from '../signing.js';
 import { enqueueWebhook } from '../webhooks.js';

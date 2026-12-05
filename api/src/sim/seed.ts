@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Kysely } from 'kysely';
 import type { DB, SimSystem } from '../db/schema.js';
-import { CLIENT_CODES, PRODUCTS, TENANT_NAMES, TENANT_SLUGS, type TenantSlug } from './catalogue.js';
+import { CLIENT_CODES, PRODUCTS, TENANT_NAMES, TENANT_SLUGS, type TenantSlug } from '../demo/catalogue.js';
 
 const secret = () => randomBytes(24).toString('base64url');
 const digits = (n: number) => Array.from(randomBytes(n), (b) => String(b % 10)).join('');

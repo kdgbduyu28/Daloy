@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import type { Kysely } from 'kysely';
 import { hashPassword } from '../auth/passwords.js';
+import { CLIENT_CODES, PRODUCTS } from '../demo/catalogue.js';
 import { seedSimulators } from '../sim/seed.js';
 import { createDb } from './client.js';
 import type { DB, UsersTable } from './schema.js';
@@ -34,6 +35,24 @@ export async function seed(db: Kysely<DB>, password: string, opts: { daloyBaseUr
         .execute();
     }
     const tenants = await tx.selectFrom('tenants').select(['id', 'slug']).execute();
+    // Warehouse client codes, SKU mappings and starting stock (kept on re-runs).
+    for (const t of tenants) {
+      const code = CLIENT_CODES[t.slug as keyof typeof CLIENT_CODES];
+      if (code) await tx.updateTable('tenants').set({ wms_client_code: code }).where('id', '=', t.id).execute();
+    }
+    for (const p of PRODUCTS) {
+      const tenantId = tenants.find((t) => t.slug === p.tenant)!.id;
+      await tx
+        .insertInto('sku_mappings')
+        .values({ tenant_id: tenantId, channel: '*', channel_sku: p.channelSku, warehouse_sku: p.warehouseSku })
+        .onConflict((oc) => oc.columns(['tenant_id', 'channel', 'channel_sku']).doNothing())
+        .execute();
+      await tx
+        .insertInto('inventory_levels')
+        .values({ tenant_id: tenantId, warehouse_sku: p.warehouseSku, on_hand: p.onHand })
+        .onConflict((oc) => oc.columns(['tenant_id', 'warehouse_sku']).doNothing())
+        .execute();
+    }
     for (const u of USERS) {
       const tenantId = u.tenant ? tenants.find((t) => t.slug === u.tenant)!.id : null;
       await tx

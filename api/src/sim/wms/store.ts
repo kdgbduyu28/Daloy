@@ -1,7 +1,7 @@
 import { sql, type Kysely, type Selectable } from 'kysely';
 import type { DB, SimWmsOrdersTable, WmsLine, WmsPacked } from '../../db/schema.js';
 import { sharedAccount } from '../accounts.js';
-import { tenantForClientCode } from '../catalogue.js';
+import { tenantForClientCode } from '../../demo/catalogue.js';
 import { cancelChannelOrder } from '../channels.js';
 import { clearChaos, getChaos, type ChaosSettings } from '../chaos.js';
 import { simSignatureHeaders } from '../signing.js';

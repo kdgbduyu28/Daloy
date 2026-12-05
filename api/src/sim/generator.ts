@@ -1,7 +1,7 @@
 import type { Kysely } from 'kysely';
 import type { DB, GeneratorNextOrder } from '../db/schema.js';
 import { tenantAccount } from './accounts.js';
-import { CITIES, FIRST_NAMES, LAST_NAMES, STREETS, TENANT_SLUGS } from './catalogue.js';
+import { CITIES, FIRST_NAMES, LAST_NAMES, STREETS, TENANT_SLUGS } from '../demo/catalogue.js';
 import { createChannelOrder, type SimCustomer, type SimOrderRef } from './channels.js';
 import type { SimConfig } from './config.js';
 import { createPurchaseOrder } from './retailer/store.js';

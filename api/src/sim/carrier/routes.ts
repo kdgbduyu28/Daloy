@@ -2,7 +2,7 @@ import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { sharedAccount } from '../accounts.js';
-import { tenantForClientCode } from '../catalogue.js';
+import { tenantForClientCode } from '../../demo/catalogue.js';
 import { registerChaos } from '../chaos.js';
 import { safeEqual } from '../signing.js';
 import type { SimPluginOptions } from '../index.js';
