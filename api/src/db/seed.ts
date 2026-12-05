@@ -1,0 +1,60 @@
+import { fileURLToPath } from 'node:url';
+import type { Kysely } from 'kysely';
+import { hashPassword } from '../auth/passwords.js';
+import { createDb } from './client.js';
+import type { DB, UsersTable } from './schema.js';
+import { withScope } from './scope.js';
+
+// Fictional 3PL (Pantalan Logistics) and its client brands. All data is synthetic.
+const TENANTS = [
+  { slug: 'kape-tayo', name: 'Kape Tayo' },
+  { slug: 'banig-home', name: 'Banig Home' },
+  { slug: 'lakad', name: 'Lakad' },
+] as const;
+
+const USERS: { email: string; role: UsersTable['role']; tenant?: (typeof TENANTS)[number]['slug'] }[] = [
+  { email: 'admin@pantalan.test', role: 'admin' },
+  { email: 'engineer@pantalan.test', role: 'engineer' },
+  { email: 'support@pantalan.test', role: 'support' },
+  { email: 'client@kapetayo.test', role: 'client', tenant: 'kape-tayo' },
+  { email: 'client@banighome.test', role: 'client', tenant: 'banig-home' },
+  { email: 'client@lakad.test', role: 'client', tenant: 'lakad' },
+];
+
+/** Idempotent: upserts tenants by slug and users by email. */
+export async function seed(db: Kysely<DB>, password: string): Promise<void> {
+  const passwordHash = await hashPassword(password);
+  await withScope(db, { kind: 'system' }, async (tx) => {
+    for (const t of TENANTS) {
+      await tx
+        .insertInto('tenants')
+        .values(t)
+        .onConflict((oc) => oc.column('slug').doUpdateSet({ name: t.name }))
+        .execute();
+    }
+    const tenants = await tx.selectFrom('tenants').select(['id', 'slug']).execute();
+    for (const u of USERS) {
+      const tenantId = u.tenant ? tenants.find((t) => t.slug === u.tenant)!.id : null;
+      await tx
+        .insertInto('users')
+        .values({ email: u.email, role: u.role, tenant_id: tenantId, password_hash: passwordHash })
+        .onConflict((oc) =>
+          oc.column('email').doUpdateSet({ role: u.role, tenant_id: tenantId, password_hash: passwordHash }),
+        )
+        .execute();
+    }
+  });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const password = process.env.SEED_PASSWORD;
+  const url = process.env.DATABASE_URL;
+  if (!password || !url) {
+    console.error('SEED_PASSWORD and DATABASE_URL are required');
+    process.exit(1);
+  }
+  const db = createDb(url);
+  await seed(db, password);
+  await db.destroy();
+  console.log('seeded Pantalan Logistics demo tenants and users');
+}
