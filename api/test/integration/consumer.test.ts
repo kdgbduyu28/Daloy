@@ -83,6 +83,8 @@ test('after 5 failed attempts the message is parked with all 5 failures', async 
   expect(p!.env!.attempt).toBe(5);
   expect(p!.env!.failures.map((f) => f.attempt)).toEqual([1, 2, 3, 4, 5]);
   expect(p!.raw.headers[QUEUE_HEADER]).toBe(tb.workQueue);
+  // the 'parked' event row is written just after the parking publish is confirmed
+  await until(async () => (await events()).some((e) => e.event === 'parked'));
   const ev = (await events()).map((e) => e.event);
   expect(ev.filter((e) => e === 'retried')).toHaveLength(4);
   expect(ev.at(-1)).toBe('parked');

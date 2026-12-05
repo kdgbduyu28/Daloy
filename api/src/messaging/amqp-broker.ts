@@ -24,6 +24,8 @@ export class AmqpBroker implements Broker {
   private pub!: ConfirmChannel;
   private ready!: Promise<void>;
   private closing = false;
+  /** True while reconnect() runs onReconnect: setup() must not wait for `ready` then, or it deadlocks. */
+  private reconnecting = false;
   private readonly subs = new Set<Subscription>();
 
   private constructor(
@@ -60,7 +62,12 @@ export class AmqpBroker implements Broker {
       if (this.closing) return;
       try {
         await this.open();
-        if (this.opts.onReconnect) await this.opts.onReconnect();
+        this.reconnecting = true;
+        try {
+          if (this.opts.onReconnect) await this.opts.onReconnect();
+        } finally {
+          this.reconnecting = false;
+        }
         for (const s of this.subs) if (!s.stopped) await this.subscribe(s);
         this.log('amqp reconnected');
         return;
@@ -79,7 +86,7 @@ export class AmqpBroker implements Broker {
 
   /** Run admin work (topology) on a short-lived channel. */
   async setup(fn: (ch: Channel) => Promise<void>): Promise<void> {
-    await this.ready;
+    if (!this.reconnecting) await this.ready;
     const ch = await this.conn.createChannel();
     try {
       await fn(ch);

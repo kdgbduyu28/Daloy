@@ -8,7 +8,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/api/.env"
-PG_PORT=5435
+PG_PORT="${PG_PORT:-5435}"
 PSQL_BIN="${PSQL_BIN:-/Applications/Postgres.app/Contents/Versions/latest/bin/psql}"
 command -v "$PSQL_BIN" >/dev/null 2>&1 || PSQL_BIN=psql
 
@@ -56,6 +56,7 @@ if [ ! -f "$ENV_FILE" ]; then
       -e "s#daloy_owner:CHANGE_ME@#daloy_owner:$OWNER_PW@#g" \
       -e "s#^SESSION_SECRET=.*#SESSION_SECRET=$SECRET#" \
       -e "s#^SEED_PASSWORD=.*#SEED_PASSWORD=$SEED_PW#" \
+      -e "s#@localhost:5435/#@localhost:$PG_PORT/#g" \
       "$ROOT/api/.env.example" > "$ENV_FILE"
   echo "Wrote api/.env (demo user password is SEED_PASSWORD in that file)."
 fi
