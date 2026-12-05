@@ -1,0 +1,41 @@
+{
+  "name": "daloy-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
+    "start": "tsx src/main.ts",
+    "migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
+    "seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run test/unit",
+    "test:integration": "vitest run test/integration",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/swagger": "^9.5.1",
+    "@node-rs/argon2": "^2.0.2",
+    "@sinclair/typebox": "^0.34.33",
+    "amqplib": "^0.10.8",
+    "fastify": "^5.3.3",
+    "kysely": "^0.28.2",
+    "pg": "^8.16.0",
+    "pino": "^9.7.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.28.0",
+    "@types/amqplib": "^0.10.7",
+    "@types/node": "^22.15.30",
+    "@types/pg": "^8.15.4",
+    "eslint": "^9.28.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.33.1",
+    "vite": "^6.3.5",
+    "vitest": "^3.2.2"
+  }
+}

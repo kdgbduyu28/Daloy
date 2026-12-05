@@ -1,0 +1,50 @@
+export interface Config {
+  port: number;
+  databaseUrl: string;
+  migrationDatabaseUrl: string;
+  amqpUrl: string;
+  amqpPrefix: string;
+  sessionSecret: string;
+  webOrigin: string;
+  retryDelaysMs: number[];
+  demoMode: boolean;
+  commit: string;
+}
+
+type Env = Record<string, string | undefined>;
+
+function required(env: Env, name: string): string {
+  const v = env[name]?.trim();
+  if (!v) throw new Error(`${name} is required`);
+  return v;
+}
+
+function parseDelays(raw: string): number[] {
+  const parts = raw.split(',').map((s) => s.trim());
+  const nums = parts.map(Number);
+  if (parts.length === 0 || nums.some((n) => !Number.isInteger(n) || n <= 0)) {
+    throw new Error(`RETRY_DELAYS_MS must be a comma-separated list of positive integers, got "${raw}"`);
+  }
+  return nums;
+}
+
+export function loadConfig(env: Env): Config {
+  const sessionSecret = required(env, 'SESSION_SECRET');
+  if (sessionSecret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters');
+
+  const port = Number(env.PORT ?? 8030);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`PORT is invalid: "${env.PORT}"`);
+
+  return {
+    port,
+    databaseUrl: required(env, 'DATABASE_URL'),
+    migrationDatabaseUrl: required(env, 'MIGRATION_DATABASE_URL'),
+    amqpUrl: required(env, 'AMQP_URL'),
+    amqpPrefix: env.AMQP_PREFIX?.trim() || 'daloy',
+    sessionSecret,
+    webOrigin: env.WEB_ORIGIN?.trim() || 'http://localhost:5190',
+    retryDelaysMs: parseDelays(env.RETRY_DELAYS_MS ?? '30000,120000,600000,3600000'),
+    demoMode: env.DEMO_MODE === 'true',
+    commit: env.COMMIT?.trim() || 'dev',
+  };
+}

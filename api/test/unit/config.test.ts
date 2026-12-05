@@ -1,0 +1,37 @@
+import { loadConfig } from '../../src/config.js';
+
+const base = {
+  DATABASE_URL: 'postgres://a',
+  MIGRATION_DATABASE_URL: 'postgres://b',
+  AMQP_URL: 'amqp://c',
+  SESSION_SECRET: 'x'.repeat(32),
+};
+
+test('defaults', () => {
+  const c = loadConfig(base);
+  expect(c.port).toBe(8030);
+  expect(c.retryDelaysMs).toEqual([30000, 120000, 600000, 3600000]);
+  expect(c.amqpPrefix).toBe('daloy');
+  expect(c.webOrigin).toBe('http://localhost:5190');
+  expect(c.demoMode).toBe(false);
+  expect(c.commit).toBe('dev');
+});
+
+test('short session secret fails with a clear message', () => {
+  expect(() => loadConfig({ ...base, SESSION_SECRET: 'short' })).toThrow(
+    'SESSION_SECRET must be at least 32 characters',
+  );
+});
+
+test('missing DATABASE_URL names the variable', () => {
+  const { DATABASE_URL: _omit, ...rest } = base;
+  expect(() => loadConfig(rest)).toThrow('DATABASE_URL is required');
+});
+
+test('RETRY_DELAYS_MS must be positive integers', () => {
+  expect(() => loadConfig({ ...base, RETRY_DELAYS_MS: '100,abc' })).toThrow('RETRY_DELAYS_MS');
+});
+
+test('DEMO_MODE=true turns demo mode on', () => {
+  expect(loadConfig({ ...base, DEMO_MODE: 'true' }).demoMode).toBe(true);
+});
