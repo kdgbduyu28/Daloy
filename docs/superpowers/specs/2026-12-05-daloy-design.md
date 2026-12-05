@@ -1,6 +1,6 @@
 # Daloy: design
 
-*2026-12-05. Status: draft for the owner's review. Approach (A) and partner systems (C) chosen by the owner.*
+*2026-12-05. Status: approved by the owner (2026-12-05). Approach (A) and partner systems (C) chosen by the owner.*
 
 Daloy ("flow") is the integration hub of a fictional third-party logistics company (3PL). Orders
 from several client brands' sales channels flow through Daloy to one warehouse and a carrier,
@@ -205,9 +205,11 @@ over HTTP, never by function call).
 - `daloy.commands` (direct exchange): one queue per worker, e.g. `wms.submit`,
   `wms.cancel`, `carrier.rate`, `carrier.label`, `carrier.void`, `channel.fulfill`,
   `channel.inventory`, `partner.webhook`.
-- Each work queue has a dead-letter exchange that routes to its retry queues and parking queue.
-  Retry queues can be shared across work queues by using per-message expiry headers, which keeps
-  the count low. The builder documents the exact layout in a topology file that sets up every
+- Retries use **one shared queue per delay tier** (30 s, 2 min, 10 min, 1 h), each with a
+  queue-level TTL. Per-message expiry in a single queue would not work: RabbitMQ only expires
+  messages at the head of a queue, so a 1-hour retry would block 30-second ones. When a retry
+  expires it is dead-lettered to a headers exchange that routes it back to its original work
+  queue by an `x-daloy-target` header. Parked messages go to one parking queue. The builder documents the exact layout in a topology file that sets up every
   exchange, queue and binding at startup.
 
 ### 5.3 Workflow engine
