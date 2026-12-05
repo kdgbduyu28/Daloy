@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        ports: ['5672:5672']
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s --health-timeout 10s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://daloy_app:app@localhost:5432/daloy_test
+      TEST_MIGRATION_DATABASE_URL: postgres://daloy_owner:owner@localhost:5432/daloy_test
+      TEST_AMQP_URL: amqp://guest:guest@localhost:5672
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+      - name: Create roles and test database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create role daloy_owner login password 'owner';
+          create role daloy_app login nobypassrls password 'app';
+          create database daloy_test owner daloy_owner;
+          grant connect on database daloy_test to daloy_app;
+          SQL
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
