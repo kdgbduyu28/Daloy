@@ -1,0 +1,102 @@
+import type { Kysely } from 'kysely';
+import { runWithContext } from '../context.js';
+import type { Tx } from '../db/client.js';
+import type { DB } from '../db/schema.js';
+import { withScope } from '../db/scope.js';
+import type { Broker, RawMessage } from './broker.js';
+import { parseEnvelope, type Envelope, type Failure } from './envelope.js';
+import { PermanentError, UnparseableMessageError } from './errors.js';
+import { logEvent } from './events-log.js';
+import { ERROR_HEADER, QUEUE_HEADER, TARGET_HEADER, type TopologyNames } from './topology.js';
+
+export type Handler<P> = (tx: Tx, env: Envelope<P>) => Promise<void>;
+
+export interface ConsumerDeps {
+  db: Kysely<DB>;
+  broker: Broker;
+  names: TopologyNames;
+  /** 1 + number of retry tiers. */
+  maxAttempts: number;
+}
+
+/**
+ * At-least-once handling for one queue:
+ * - dedupe: (consumerName, messageId) is recorded in the handler's own transaction,
+ *   so a duplicate delivery is skipped and a failed attempt leaves no record;
+ * - transient failure: republished to the retry tier for this attempt (30 s, 2 min, …);
+ * - PermanentError or the last attempt: published to parking;
+ * - the original is acked only after the reroute is confirmed. If the reroute
+ *   itself fails, the error propagates and the broker adapter requeues it.
+ */
+export async function startConsumer<P>(
+  deps: ConsumerDeps,
+  queue: string,
+  consumerName: string,
+  handler: Handler<P>,
+): Promise<() => Promise<void>> {
+  const { db, broker, names, maxAttempts } = deps;
+  const parking = { exchange: names.parkingX, routingKey: '' };
+
+  async function onMessage(raw: RawMessage): Promise<void> {
+    let env: Envelope<P>;
+    try {
+      env = parseEnvelope(raw.body) as Envelope<P>;
+    } catch (err) {
+      if (!(err instanceof UnparseableMessageError)) throw err;
+      await broker.publishRaw(parking, raw.body, { [QUEUE_HEADER]: queue, [ERROR_HEADER]: 'unparseable' });
+      raw.ack();
+      return;
+    }
+
+    await runWithContext({ correlationId: env.correlationId, tenantId: env.tenantId }, async () => {
+      try {
+        await withScope(db, { kind: 'system' }, async (tx) => {
+          const fresh = await tx
+            .insertInto('processed_messages')
+            .values({ consumer: consumerName, message_id: env.messageId })
+            .onConflict((oc) => oc.doNothing())
+            .returning('message_id')
+            .executeTakeFirst();
+          if (!fresh) {
+            await logEvent(tx, { env, event: 'skipped_duplicate', queue });
+            return;
+          }
+          await handler(tx, env);
+          await logEvent(tx, { env, event: 'consumed', queue });
+        });
+        raw.ack();
+      } catch (err) {
+        await reroute(env, err);
+        raw.ack();
+      }
+    });
+  }
+
+  async function reroute(env: Envelope<P>, err: unknown): Promise<void> {
+    const permanent = err instanceof PermanentError;
+    const failure: Failure = {
+      at: new Date().toISOString(),
+      attempt: env.attempt,
+      error: err instanceof Error ? err.message : String(err),
+      permanent,
+    };
+    const next: Envelope<P> = { ...env, failures: [...env.failures, failure] };
+
+    if (permanent || env.attempt >= maxAttempts) {
+      await broker.publish(parking, next, { [QUEUE_HEADER]: queue });
+      await withScope(db, { kind: 'system' }, (tx) =>
+        logEvent(tx, { env: next, event: 'parked', queue, detail: { error: failure.error, permanent } }),
+      );
+      return;
+    }
+
+    const tier = names.tierQueues[env.attempt - 1] ?? names.tierQueues.at(-1)!;
+    const retry: Envelope<P> = { ...next, attempt: env.attempt + 1 };
+    await broker.publish({ exchange: '', routingKey: tier }, retry, { [TARGET_HEADER]: queue });
+    await withScope(db, { kind: 'system' }, (tx) =>
+      logEvent(tx, { env: next, event: 'retried', queue, detail: { error: failure.error, tier } }),
+    );
+  }
+
+  return broker.consume(queue, onMessage);
+}
