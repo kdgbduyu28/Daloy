@@ -45,6 +45,6 @@ export function loadConfig(env: Env): Config {
     webOrigin: env.WEB_ORIGIN?.trim() || 'http://localhost:5190',
     retryDelaysMs: parseDelays(env.RETRY_DELAYS_MS ?? '30000,120000,600000,3600000'),
     demoMode: env.DEMO_MODE === 'true',
-    commit: env.COMMIT?.trim() || 'dev',
+    commit: env.COMMIT?.trim() || env.RENDER_GIT_COMMIT?.trim() || 'dev',
   };
 }

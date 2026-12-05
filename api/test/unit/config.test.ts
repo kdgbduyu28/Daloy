@@ -35,3 +35,8 @@ test('RETRY_DELAYS_MS must be positive integers', () => {
 test('DEMO_MODE=true turns demo mode on', () => {
   expect(loadConfig({ ...base, DEMO_MODE: 'true' }).demoMode).toBe(true);
 });
+
+test('commit falls back to the commit Render is deploying', () => {
+  expect(loadConfig({ ...base, RENDER_GIT_COMMIT: 'abc123' }).commit).toBe('abc123');
+  expect(loadConfig({ ...base, COMMIT: 'x', RENDER_GIT_COMMIT: 'abc123' }).commit).toBe('x');
+});

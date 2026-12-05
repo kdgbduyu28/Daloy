@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
     "start": "tsx src/main.ts",
@@ -25,7 +27,8 @@
     "fastify": "^5.3.3",
     "kysely": "^0.28.2",
     "pg": "^8.16.0",
-    "pino": "^9.7.0"
+    "pino": "^9.7.0",
+    "tsx": "^4.19.4"
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",
@@ -33,7 +36,6 @@
     "@types/node": "^22.15.30",
     "@types/pg": "^8.15.4",
     "eslint": "^9.28.0",
-    "tsx": "^4.19.4",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.33.1",
     "vite": "^6.3.5",
