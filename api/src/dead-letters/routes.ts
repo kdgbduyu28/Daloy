@@ -96,7 +96,7 @@ export const deadLetterRoutes: FastifyPluginAsyncTypebox = async (app) => {
         tags: ['dead letters'],
         params: IdParams,
         body: Type.Object({ reason: Type.String({ minLength: 1, maxLength: 500 }) }),
-        response: { 404: ErrorBody, 409: ErrorBody },
+        response: { 204: Type.Null(), 400: ErrorBody, 404: ErrorBody, 409: ErrorBody },
       },
     },
     async (req, reply) => {
@@ -105,7 +105,7 @@ export const deadLetterRoutes: FastifyPluginAsyncTypebox = async (app) => {
       if (!reason) return reply.code(400).send({ error: 'reason_required' });
       try {
         await withScope(db, scope, (tx) => discardDeadLetter(tx, req.params.id, user, reason));
-        return reply.code(204).send();
+        return reply.code(204).send(null);
       } catch (err) {
         return sendError(reply, err);
       }
