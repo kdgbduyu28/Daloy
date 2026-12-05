@@ -6,6 +6,7 @@ import type { Kysely } from 'kysely';
 import { authRoutes } from './auth/routes.js';
 import type { Config } from './config.js';
 import { currentContext, normaliseCorrelationId, runWithContext } from './context.js';
+import { deadLetterRoutes } from './dead-letters/routes.js';
 import type { DB } from './db/schema.js';
 
 export interface AppDeps {
@@ -57,6 +58,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   if (deps.db) {
     await app.register(authRoutes);
+    await app.register(deadLetterRoutes);
   }
 
   return app;

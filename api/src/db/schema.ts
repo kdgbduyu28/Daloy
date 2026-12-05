@@ -76,7 +76,29 @@ export interface MessageEventsTable {
   detail: Json<Record<string, unknown>>;
 }
 
+export type DeadLetterStatus = 'open' | 'replayed' | 'discarded';
+
+export interface DeadLettersTable {
+  id: Generated<number>;
+  parked_at: Timestamp;
+  queue: string;
+  message_id: string | null;
+  correlation_id: string | null;
+  tenant_id: string | null;
+  type: string | null;
+  attempt: number | null;
+  envelope: ColumnType<unknown | null, string | null | undefined, string | null>;
+  raw_body: string | null;
+  error: string;
+  failures: Json<unknown[]>;
+  status: ColumnType<DeadLetterStatus, DeadLetterStatus | undefined, DeadLetterStatus>;
+  resolved_by: string | null;
+  resolved_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
+  resolution: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+}
+
 export interface DB {
+  dead_letters: DeadLettersTable;
   tenants: TenantsTable;
   users: UsersTable;
   sessions: SessionsTable;

@@ -42,8 +42,10 @@ alter table processed_messages force  row level security;
 alter table message_events     enable row level security;
 alter table message_events     force  row level security;
 
-create policy outbox_system on outbox for all
-  using (daloy_scope() = 'system') with check (daloy_scope() = 'system');
+-- Staff actions (e.g. replaying a dead letter) enqueue messages; only the relay reads and marks them.
+create policy outbox_insert on outbox for insert with check (daloy_is_internal());
+create policy outbox_select on outbox for select using (daloy_scope() = 'system');
+create policy outbox_update on outbox for update using (daloy_scope() = 'system') with check (daloy_scope() = 'system');
 create policy processed_system on processed_messages for all
   using (daloy_scope() = 'system') with check (daloy_scope() = 'system');
 
