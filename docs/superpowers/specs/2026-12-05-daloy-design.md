@@ -39,8 +39,11 @@ work:
 - a dead-letter queue where a person inspects, edits and replays messages
 - TypeScript/Node instead of Python; logistics operations instead of seller finance
 
-Daloy has **no** RAG, no AI column mapper, no marketplace report imports and no money
-reconciliation.
+Daloy has no AI column mapper, no text-to-SQL, no MCP server, no marketplace report imports and
+no money reconciliation. It does use RAG and an agent (added by the owner 2026-12-05), but over
+different knowledge and for a different job: Kita's AI answers a seller's questions about their
+own money; Daloy's AI helps support staff fix failed integrations, grounded in the 3PL's runbooks,
+partner API docs and its own history of resolved incidents (§9).
 
 ---
 
@@ -96,7 +99,8 @@ reconciliation.
 - **Ports taken** by other projects: 4321, 4399, 5173, 5180, 8000, 8010, 8060, 8081, 8091–8101,
   8787. Daloy uses **API 8030** and **web 5190**.
 - **AI:** as in Kita: Gemini free tier on synthetic data only, Ollama locally, or a
-  bring-your-own Claude key that is never stored.
+  bring-your-own Claude key that is never stored. Embeddings: Gemini `gemini-embedding-001`
+  truncated to 768 dimensions, or Ollama `nomic-embed-text` (768) locally; pgvector on Neon.
 - **Shopify:** the owner creates a free Partners development store and a custom app. Developers
   report that `orders/create` webhooks on development stores don't always fire for real test
   orders, so the backup poll (§6.3) is required, not optional. Shopify has been changing how
@@ -335,11 +339,35 @@ including retries, that stays far below the 1M-messages-a-month free limit.
 
 ---
 
-## 9. AI failure triage
+## 9. AI for support staff
 
-When a message is dead-lettered or a workflow fails, a triage job collects the error history,
-the payload **with personal data redacted**, recent health of the connector, and earlier dead
-letters with the same error fingerprint. It asks the model for structured output:
+Three pieces, added by the owner on 2026-12-05. All three share one rule: **the AI reads and
+proposes; a person approves; only code changes data.** Personal data (names, addresses, phone
+numbers, emails) is redacted before anything is sent to a model or embedded.
+
+### 9.1 Incident memory (RAG)
+
+- **Corpus:** the connector runbooks and partner API docs in the repo (the simulators' docs, and
+  hand-written notes on the Shopify Admin API, never copied pages), plus a **resolution record**
+  written whenever a person resolves a dead letter or incident: the failure signature, the cause
+  they confirmed, what they did (patch, mapping, wait, code fix), and whether the replay worked.
+- **Indexing:** documents are split by heading; each chunk and each resolution record is
+  embedded (768 dimensions) into pgvector, with the model name stored so a model change triggers
+  re-embedding.
+- **Retrieval:** filter by connector and step, then combine an exact **error fingerprint** match
+  (normalised error text, connector, step, HTTP status) with vector similarity. Return the top
+  results with their sources.
+- This is what makes the triage improve with use: a failure that was fixed once is recognised
+  the next time, with the earlier fix cited.
+
+### 9.2 Investigating agent (triage)
+
+When a message is dead-lettered or a workflow fails, an agent investigates using **read-only
+tools**: `get_dead_letter`, `get_order_timeline`, `get_connector_health`,
+`get_partner_status` (the simulators' current chaos settings, standing in for a partner's status
+page), `search_incident_memory` and `search_docs`. It is capped at 8 tool calls. The dashboard
+shows each tool call and result, so staff can see what it checked. Its final answer is
+structured:
 
 - category: bad data, mapping gap, partner outage, auth, rate limit, or Daloy bug
 - a plain-English explanation for support staff
@@ -351,8 +379,27 @@ Rules: the model never replays, edits or saves anything. A person reviews the su
 sees the patch as a diff, and approves it, and only then does Daloy apply and replay.
 Suggestions below a confidence threshold show as "needs an engineer".
 
-**Evals:** a fixed set of seeded failure cases with known categories and fixes. Each provider
-and model is scored on category accuracy, valid patches, and time and cost per call.
+Every answer cites the runbook sections and past resolutions it relied on.
+
+### 9.3 Failure clustering
+
+When many messages park in a short window (an outage), they are grouped into **incidents**:
+first by error fingerprint, then by embedding similarity of the redacted error and context. Each
+incident gets one investigation, one explanation and one proposed fix, which staff can approve
+and **bulk replay**. Resolving an incident writes one resolution record to incident memory.
+
+### 9.4 Evals
+
+Fixed seeded cases, scored per provider and model:
+
+- triage: category accuracy, valid patches, correct "needs an engineer" calls, tool calls used,
+  time and cost per call
+- retrieval: whether the right runbook section or past resolution is in the top 5
+- clustering: whether a seeded flood with known causes is grouped into the right incidents
+
+### 9.5 Not in Daloy
+
+Text-to-SQL, an MCP server and an AI column mapper: Kita already shows them.
 
 ---
 
@@ -361,8 +408,10 @@ and model is scored on category accuracy, valid patches, and time and cost per c
 1. Sign in as support. Overview shows orders flowing for three brands.
 2. Press **Carrier 429 storm**. Watch retries back off on the overview; the storm ends and orders
    catch up without loss.
-3. Press **WMS rejects an unknown SKU**. One order lands in Dead letters. AI triage says "mapping
+3. Press **WMS rejects an unknown SKU**. One order lands in Dead letters. The agent shows what it
+   checked, finds the runbook section and a past resolution for the same failure, says "mapping
    gap" and suggests the SKU mapping. Approve it, then replay. The order timeline shows it ship.
+   During the 429 storm in step 2, the parked messages appear as **one incident**, not dozens.
 4. Place an order in the **real Shopify dev store**. It appears, ships, and the Shopify admin
    shows it fulfilled with a tracking number.
 5. Press **Customer cancels after packing**. The timeline shows the label voided, the WMS order
@@ -373,10 +422,18 @@ and model is scored on category accuracy, valid patches, and time and cost per c
 
 ## 11. Engineering
 
-- **Stack:** Node 22 LTS, TypeScript, Fastify, Postgres (Neon), RabbitMQ (`amqplib` or
-  equivalent), React + Vite + TypeScript for the dashboard. The ORM/query builder, schema
-  validation library and auth library are the builder's choice; the OpenAPI document must be
-  generated from the validation schemas.
+- **Stack (agreed 2026-12-05):**
+  - Node 24 LTS, TypeScript (ESM)
+  - API: Fastify 5 with TypeBox schemas; OpenAPI generated from them (`@fastify/swagger`)
+  - Database: Postgres (Neon) with Kysely and plain SQL migrations; row-level security in SQL;
+    pgvector
+  - Messaging: RabbitMQ (CloudAMQP) with `amqplib`
+  - Auth: own session cookies with argon2 password hashing (`@node-rs/argon2`)
+  - Logging: pino with correlation ids through AsyncLocalStorage
+  - Dashboard: React, Vite, TypeScript, TanStack Query and Router, Tailwind
+  - XML: `fast-xml-parser` and `xslt-processor`
+  - AI: Vercel AI SDK (Claude, Gemini, Ollama providers); pgvector for embeddings
+  - Tests: Vitest; CI on GitHub Actions with Postgres and RabbitMQ service containers
 - **Observability:** structured JSON logs with correlation ids on every log line, message and
   HTTP call; the order timeline in Postgres; metrics from the RabbitMQ management API.
   OpenTelemetry export is optional.
@@ -419,7 +476,8 @@ and model is scored on category accuracy, valid patches, and time and cost per c
    chaos panel, audit, client portal.
 6. **Public API and partner webhooks:** `/v1`, OpenAPI, API keys, idempotency keys, signed
    deliveries.
-7. **AI triage and evals.**
+7. **AI for support staff:** incident memory (RAG), the investigating agent, failure
+   clustering with bulk replay, and evals (§9).
 8. **Real Shopify and deploy:** dev store connector and backup poll, Render/Neon/CloudAMQP/Pages,
    tick cron, demo reset, runbooks, engineering log, portfolio page.
 9. **Optional add-on (separate short design when reached):** a Shopify store-locator app with
@@ -441,7 +499,7 @@ and model is scored on category accuracy, valid patches, and time and cost per c
 
 ## 14. Left to the builder
 
-- ORM/query builder, validation and auth libraries; exact table columns; migration tool.
+- Exact table columns; migration runner details.
 - Exact retry delays and queue layout within §5.2's limits.
 - Canonical order schema details; XSLT library (XSLT 1.0 is enough).
 - Dashboard visual design (consistent with the owner's other dashboards; mobile-friendly).
