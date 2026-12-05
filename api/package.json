@@ -18,6 +18,7 @@
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
     "@fastify/swagger": "^9.5.1",
+    "@fastify/type-provider-typebox": "^5.1.0",
     "@node-rs/argon2": "^2.0.2",
     "@sinclair/typebox": "^0.34.33",
     "amqplib": "^0.10.8",

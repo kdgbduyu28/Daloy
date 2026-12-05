@@ -1,13 +1,24 @@
+import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
+import { authRoutes } from './auth/routes.js';
 import type { Config } from './config.js';
 import { currentContext, normaliseCorrelationId, runWithContext } from './context.js';
 import type { DB } from './db/schema.js';
 
 export interface AppDeps {
   config: Config;
+  /** Optional only so the scaffold tests can run without a database. */
   db?: Kysely<DB>;
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    config: Config;
+    db: Kysely<DB>;
+  }
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -20,7 +31,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       },
     },
     genReqId: (req) => normaliseCorrelationId(req.headers['x-correlation-id']),
-  });
+  }).withTypeProvider<TypeBoxTypeProvider>();
+
+  app.decorate('config', deps.config);
+  if (deps.db) app.decorate('db', deps.db);
+  app.decorateRequest('user', null);
+  app.decorateRequest('scope', null);
 
   // Every request runs inside a context carrying its correlation id, so logs,
   // outbox messages and audit rows created while handling it share the id.
@@ -35,8 +51,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       info: { title: 'Daloy API', version: '0.1.0' },
     },
   });
+  await app.register(cookie, { secret: deps.config.sessionSecret });
 
   app.get('/health', async () => ({ ok: true, commit: deps.config.commit }));
+
+  if (deps.db) {
+    await app.register(authRoutes);
+  }
 
   return app;
 }
