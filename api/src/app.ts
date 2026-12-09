@@ -14,6 +14,7 @@ import { opsRoutes } from './ops/routes.js';
 import { connectionActionRoutes } from './ops/connection-actions.js';
 import { dashboardRoutes, type QueueDepth } from './ops/dashboard-routes.js';
 import { mappingRoutes } from './mappings/routes.js';
+import { integrationRoutes } from './ops/integration-routes.js';
 import type { DB } from './db/schema.js';
 import type { ChaosOptions } from './sim/chaos.js';
 import { registerSimulators } from './sim/index.js';
@@ -98,6 +99,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await app.register(dashboardRoutes);
     await app.register(connectionActionRoutes);
     await app.register(mappingRoutes);
+    await app.register(integrationRoutes);
     await app.register(hookRoutes, { now: deps.now });
     await app.register(publicApi, { prefix: '/v1' });
     if (deps.config.sim.enabled) await registerSimulators(app, { db: deps.simDb ?? deps.db, config: deps.config.sim, chaos: deps.simChaos });

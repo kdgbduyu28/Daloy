@@ -256,3 +256,50 @@ export interface SimStatus {
   chaos: { system: System; accountId: string | null; settings: ChaosSettings; expiresAt: string }[];
   scenarios: { scenario: string; startedAt: string; endsAt: string }[];
 }
+
+export interface ApiKeyRow {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+export interface WebhookSubscription {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  url: string;
+  events: string[];
+  enabled: boolean;
+  disabledReason: string | null;
+  consecutiveFailures: number;
+  description: string | null;
+  createdAt: string;
+  last24h: { delivered: number; pending: number; failed: number };
+}
+
+export interface WebhookDelivery {
+  id: string;
+  eventId: string;
+  eventType: string;
+  orderId: string | null;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  lastStatusCode: number | null;
+  lastError: string | null;
+  nextAttemptAt: string;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export interface WebhookAttempt {
+  at: string;
+  statusCode: number | null;
+  error: string | null;
+  durationMs: number;
+  responseExcerpt: string | null;
+}
