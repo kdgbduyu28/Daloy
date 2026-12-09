@@ -16,6 +16,12 @@ export interface Config {
   slackWebhookUrl: string | null;
   commit: string;
   sim: SimConfig;
+  publicApi: {
+    /** Requests per API key per minute on /v1. */
+    rateLimitPerMinute: number;
+    /** Allow webhook URLs on private addresses and plain http (dev and tests only). */
+    webhookAllowPrivate: boolean;
+  };
 }
 
 type Env = Record<string, string | undefined>;
@@ -33,6 +39,12 @@ function parseDelays(raw: string): number[] {
     throw new Error(`RETRY_DELAYS_MS must be a comma-separated list of positive integers, got "${raw}"`);
   }
   return nums;
+}
+
+function positiveInt(raw: string, name: string): number {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer, got "${raw}"`);
+  return n;
 }
 
 export function secretsKey(env: Env, sessionSecret: string): string {
@@ -62,5 +74,9 @@ export function loadConfig(env: Env): Config {
     slackWebhookUrl: env.SLACK_WEBHOOK_URL?.trim() || null,
     commit: env.COMMIT?.trim() || env.RENDER_GIT_COMMIT?.trim() || 'dev',
     sim: loadSimConfig(env),
+    publicApi: {
+      rateLimitPerMinute: positiveInt(env.PUBLIC_API_RATE_LIMIT ?? '120', 'PUBLIC_API_RATE_LIMIT'),
+      webhookAllowPrivate: env.WEBHOOK_ALLOW_PRIVATE === 'true',
+    },
   };
 }

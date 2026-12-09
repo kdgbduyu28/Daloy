@@ -8,6 +8,7 @@ import { newEnvelope } from '../messaging/envelope.js';
 import { enqueue } from '../messaging/outbox.js';
 import { topologyNames } from '../messaging/topology.js';
 import { eventRoutingKey } from '../workflows/contract.js';
+import { CLIENT_TIMELINE } from './client-view.js';
 
 const Status = Type.Union(
   ['received', 'on_hold', 'processing', 'partially_shipped', 'shipped', 'cancelling', 'cancelled', 'return_expected', 'needs_attention'].map((s) =>
@@ -16,8 +17,6 @@ const Status = Type.Union(
 );
 const IdParams = Type.Object({ id: Type.String({ format: 'uuid' }) });
 
-/** Timeline entries a brand sees in the client portal. */
-const CLIENT_TIMELINE = new Set(['received', 'hold', 'held', 'running', 'wms_accepted', 'packed', 'labelled', 'shipped', 'fulfilled', 'tracking', 'cancel_requested', 'cancelled', 'return_expected', 'completed', 'backorder']);
 
 export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const db = app.db;

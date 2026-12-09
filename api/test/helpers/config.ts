@@ -9,6 +9,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     AMQP_URL: env.TEST_AMQP_URL ?? 'amqp://unused',
     SESSION_SECRET: 'test-secret-'.padEnd(40, 'x'),
     DEMO_MODE: 'true',
+    WEBHOOK_ALLOW_PRIVATE: 'true',
   });
   return { ...c, ...overrides };
 }
