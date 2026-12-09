@@ -3,9 +3,12 @@ import { pollAll, type PollDeps } from './inbound/polls.js';
 import { syncInventory } from './inventory/sync.js';
 import { withScope } from './db/scope.js';
 import { purgeIdempotencyKeys } from './public-api/idempotency.js';
+import { deliverDue } from './webhooks/deliver.js';
 
 export interface JobOptions {
   slackWebhookUrl: string | null;
+  /** Webhook delivery settings; the delivery job runs when given. */
+  webhooks?: { allowPrivate: boolean; everyMs?: number };
   pollMs?: number;
   inventoryMs?: number;
   alertsMs?: number;
@@ -22,9 +25,10 @@ export function startJobs(d: PollDeps, o: JobOptions): { stop(): Promise<void>; 
     poll: () => pollAll(d, (what, err) => onError(what, err)),
     inventory: () => syncInventory(d),
     idempotency: () => withScope(d.db, { kind: 'system' }, (tx) => purgeIdempotencyKeys(tx)),
+    ...(o.webhooks ? { webhooks: () => deliverDue({ db: d.db, secretsKey: d.secretsKey, allowPrivate: o.webhooks!.allowPrivate }) } : {}),
     ...(o.slackWebhookUrl ? { alerts: () => flushAlertsToSlack(d.db, o.slackWebhookUrl!) } : {}),
   };
-  const every: Record<string, number> = { poll: o.pollMs ?? 60_000, inventory: o.inventoryMs ?? 300_000, alerts: o.alertsMs ?? 10_000, idempotency: 3_600_000 };
+  const every: Record<string, number> = { poll: o.pollMs ?? 60_000, inventory: o.inventoryMs ?? 300_000, alerts: o.alertsMs ?? 10_000, idempotency: 3_600_000, webhooks: o.webhooks?.everyMs ?? 5_000 };
   const running = new Map<string, Promise<void>>();
   const timers: NodeJS.Timeout[] = [];
   let stopped = false;

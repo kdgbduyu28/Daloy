@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { sql } from 'kysely';
@@ -9,6 +8,7 @@ import { withScope } from '../db/scope.js';
 import { PUBLIC_EVENTS } from '../events/publish.js';
 import { checkWebhookUrl } from '../webhooks/url-guard.js';
 import { resendDelivery } from '../webhooks/deliver.js';
+import { newWebhookSecret } from '../webhooks/signing.js';
 import { ApiError, apiCaller, SECURITY } from './common.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import { withIdempotency } from './idempotency.js';
@@ -70,7 +70,6 @@ export const toSubscription = (r: SubRow) => ({
   updatedAt: r.updated_at.toISOString(),
 });
 
-export const newWebhookSecret = () => 'whsec_' + randomBytes(32).toString('base64url');
 
 export const publicWebhookRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const db = app.db;
