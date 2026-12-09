@@ -64,3 +64,43 @@ test('scope does not leak to the next transaction on the same pool', async () =>
   const rows = await db.selectFrom('tenants').selectAll().execute();
   expect(rows).toEqual([]);
 });
+
+describe('public API tables', () => {
+  const keyScope = () => ({ kind: 'apikey', keyId: '00000000-0000-0000-0000-000000000000', tenantId: ids.tenants['kape-tayo'] }) as const;
+
+  beforeAll(async () => {
+    await withScope(db, { kind: 'system' }, async (tx) => {
+      for (const slug of ['kape-tayo', 'banig-home'] as const) {
+        const tenantId = ids.tenants[slug];
+        const ev = await tx
+          .insertInto('api_events')
+          .values({ id: crypto.randomUUID(), tenant_id: tenantId, type: 'order.received', data: '{}' })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        const sub = await tx
+          .insertInto('webhook_subscriptions')
+          .values({ tenant_id: tenantId, url: `https://${slug}.example.com/hooks`, events: ['*'], secret_sealed: 'x', updated_at: new Date() })
+          .returning('id')
+          .executeTakeFirstOrThrow();
+        await tx.insertInto('webhook_deliveries').values({ tenant_id: tenantId, subscription_id: sub.id, event_id: ev.id, next_attempt_at: new Date() }).execute();
+      }
+    });
+  });
+
+  test('an API key scope sees only its own tenant', async () => {
+    const r = await withScope(db, keyScope(), async (tx) => ({
+      events: await tx.selectFrom('api_events').select('tenant_id').execute(),
+      subs: await tx.selectFrom('webhook_subscriptions').select('tenant_id').execute(),
+      deliveries: await tx.selectFrom('webhook_deliveries').select('tenant_id').execute(),
+    }));
+    for (const rows of [r.events, r.subs, r.deliveries]) {
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((x) => x.tenant_id === ids.tenants['kape-tayo'])).toBe(true);
+    }
+  });
+
+  test('an API key scope cannot read api_keys', async () => {
+    const rows = await withScope(db, keyScope(), (tx) => tx.selectFrom('api_keys').selectAll().execute());
+    expect(rows).toEqual([]);
+  });
+});

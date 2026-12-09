@@ -8,6 +8,7 @@ import { secretsKey } from '../config.js';
 import { createDb } from './client.js';
 import type { DB, UsersTable } from './schema.js';
 import { withScope } from './scope.js';
+import { describeApiKey, generateApiKey } from '../public-api/keys.js';
 
 // Fictional 3PL (Pantalan Logistics) and its client brands. All data is synthetic.
 const TENANTS = [
@@ -15,6 +16,8 @@ const TENANTS = [
   { slug: 'banig-home', name: 'Banig Home' },
   { slug: 'lakad', name: 'Lakad' },
 ] as const;
+export type TenantSlug = (typeof TENANTS)[number]['slug'];
+export const TENANT_SLUGS: TenantSlug[] = TENANTS.map((t) => t.slug);
 
 const USERS: { email: string; role: UsersTable['role']; tenant?: (typeof TENANTS)[number]['slug'] }[] = [
   { email: 'admin@pantalan.test', role: 'admin' },
@@ -29,7 +32,7 @@ const USERS: { email: string; role: UsersTable['role']; tenant?: (typeof TENANTS
 export async function seed(
   db: Kysely<DB>,
   password: string,
-  opts: { daloyBaseUrl?: string; publicBaseUrl?: string; secretsKey?: string } = {},
+  opts: { daloyBaseUrl?: string; publicBaseUrl?: string; secretsKey?: string; apiKeys?: Partial<Record<TenantSlug, string>> } = {},
 ): Promise<void> {
   const passwordHash = await hashPassword(password);
   await withScope(db, { kind: 'system' }, async (tx) => {
@@ -69,6 +72,16 @@ export async function seed(
         )
         .execute();
     }
+    // Demo API keys (one per brand) when given; stored hashed, kept on re-runs.
+    for (const [slug, key] of Object.entries(opts.apiKeys ?? {})) {
+      if (!key) continue;
+      const k = describeApiKey(key);
+      await tx
+        .insertInto('api_keys')
+        .values({ tenant_id: tenants.find((t) => t.slug === slug)!.id, name: 'Demo key', prefix: k.prefix, key_hash: k.hash })
+        .onConflict((oc) => oc.column('key_hash').doNothing())
+        .execute();
+    }
   });
   await seedSimulators(db, opts.daloyBaseUrl);
   if (opts.secretsKey) await seedConnections(db, opts.secretsKey, opts.publicBaseUrl ?? opts.daloyBaseUrl ?? 'http://localhost:8030');
@@ -86,7 +99,24 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = process.env;
   const key = env.SECRETS_KEY || env.SESSION_SECRET ? secretsKey(env, env.SESSION_SECRET ?? '') : undefined;
   if (!key) console.warn('SECRETS_KEY / SESSION_SECRET not set: skipping partner connections');
-  await seed(db, password, { daloyBaseUrl: env.DALOY_BASE_URL, publicBaseUrl: env.PUBLIC_BASE_URL ?? env.DALOY_BASE_URL, secretsKey: key });
+  // Demo API keys come from DEMO_API_KEY_KAPE_TAYO etc., so they survive re-seeding; a brand
+  // without one gets a fresh key, printed once here (only its hash is stored).
+  const apiKeys: Partial<Record<TenantSlug, string>> = {};
+  for (const slug of TENANT_SLUGS) {
+    const fromEnv = env[`DEMO_API_KEY_${slug.toUpperCase().replaceAll('-', '_')}`]?.trim();
+    if (fromEnv) apiKeys[slug] = fromEnv;
+  }
+  const missing = TENANT_SLUGS.filter((s) => !apiKeys[s]);
+  if (missing.length) {
+    const existing = await withScope(db, { kind: 'system' }, (tx) =>
+      tx.selectFrom('api_keys').innerJoin('tenants', 'tenants.id', 'api_keys.tenant_id').select('tenants.slug').where('api_keys.revoked_at', 'is', null).execute(),
+    );
+    for (const slug of missing.filter((s) => !existing.some((e) => e.slug === s))) {
+      apiKeys[slug] = generateApiKey().key;
+      console.log(`demo API key for ${slug} (shown once): ${apiKeys[slug]}`);
+    }
+  }
+  await seed(db, password, { daloyBaseUrl: env.DALOY_BASE_URL, publicBaseUrl: env.PUBLIC_BASE_URL ?? env.DALOY_BASE_URL, secretsKey: key, apiKeys });
   await db.destroy();
   console.log('seeded Pantalan Logistics demo tenants and users');
 }
