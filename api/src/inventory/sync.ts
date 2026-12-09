@@ -3,6 +3,7 @@ import * as wms from '../connectors/wms.js';
 import { withScope } from '../db/scope.js';
 import { newEnvelope } from '../messaging/envelope.js';
 import { enqueue } from '../messaging/outbox.js';
+import { publishEvent } from '../events/publish.js';
 import type { PollDeps } from '../inbound/polls.js';
 
 export interface SyncResult {
@@ -28,7 +29,12 @@ export async function syncInventory(d: PollDeps, opts: { tenantId?: string } = {
       const c = await findConnection(tx, d.secretsKey, 'wms', null);
       const items = await wms.inventory(c, t.wms_client_code!);
       await markHealth(tx, c.id, null);
+      const before = new Map(
+        (await tx.selectFrom('inventory_levels').select(['warehouse_sku', 'on_hand']).where('tenant_id', '=', t.id).execute()).map((l) => [l.warehouse_sku, l.on_hand]),
+      );
+      const changed: string[] = [];
       for (const it of items) {
+        if (before.get(it.sku) !== it.onHand) changed.push(it.sku);
         await tx
           .insertInto('inventory_levels')
           .values({ tenant_id: t.id, warehouse_sku: it.sku, on_hand: it.onHand, updated_at: new Date() })
@@ -39,6 +45,11 @@ export async function syncInventory(d: PollDeps, opts: { tenantId?: string } = {
       const channels = (await listConnections(tx, d.secretsKey, ['shopify', 'palengke'])).filter((x) => x.tenantId === t.id);
       const levels = await tx.selectFrom('inventory_levels').selectAll().where('tenant_id', '=', t.id).execute();
       const avail = new Map(levels.map((l) => [l.warehouse_sku, Math.max(0, l.on_hand - l.reserved - l.safety_buffer)]));
+      // Brands hear about on-hand changes from the warehouse (not every reservation: volume).
+      for (const sku of changed) {
+        const l = levels.find((x) => x.warehouse_sku === sku);
+        if (l) await publishEvent(tx, d.names, { type: 'inventory.changed', tenantId: t.id, data: { sku, onHand: l.on_hand, available: avail.get(sku)! } });
+      }
       const maps = await tx.selectFrom('sku_mappings').selectAll().where('tenant_id', '=', t.id).execute();
       for (const ch of channels) {
         const pushed = new Map(

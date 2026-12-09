@@ -1,3 +1,4 @@
+import { PUBLIC_EVENTS } from '../../src/events/publish.js';
 import type { Kysely } from 'kysely';
 import type { DB } from '../../src/db/schema.js';
 import { withScope } from '../../src/db/scope.js';
@@ -90,6 +91,8 @@ export async function pump(db: Kysely<DB>, workers: Workers = happy, opts: { now
     if (rows.length === 0) return commands;
     for (const row of rows) {
       const env = row.envelope as Envelope<Record<string, unknown>>;
+      // Public business events go to the webhook fan-out, not the orchestrator.
+      if (row.exchange.endsWith('.events') && (PUBLIC_EVENTS as readonly string[]).includes(env.type)) continue;
       if (row.exchange.endsWith('.events')) { // the API enqueues on the app prefix, tests on "flow"
         await deliver(db, env.type, env.payload, { now: opts.now, tenantId: env.tenantId });
         continue;

@@ -1,3 +1,4 @@
+import { publishEvent } from '../events/publish.js';
 import { raiseAlert } from '../alerts/alerts.js';
 import type { OrderStatus, RunState } from '../db/schema.js';
 import { consume, release, reserve } from '../inventory/ledger.js';
@@ -114,6 +115,9 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
       completed: x.ctx.returnExpected ? 'Shipped before the cancellation could stop it: return expected' : 'Shipped and fulfilled',
     };
     if (msg[state]) await x.note(state, msg[state], { holdReason: run.hold_reason });
+    if (state === 'cancelled') {
+      await publishEvent(x.tx, x.names, { type: 'order.cancelled', tenantId: x.ctx.tenantId, subjectId: x.ctx.orderId, data: { orderId: x.ctx.orderId, reference: x.ctx.channelOrderNumber } });
+    }
     if (state === 'failed') {
       await raiseAlert(x.tx, {
         tenantId: x.ctx.tenantId,
@@ -280,7 +284,14 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
           s.shippedAt = x.now.toISOString();
           await consume(x.tx, c.tenantId, c.orderId, (s.packed?.lines ?? s.lines).map((l) => ({ warehouseSku: l.sku, qty: l.qty })));
           await x.note('shipped', `Shipment ${s.n} left the warehouse (${s.label?.trackingNumber ?? 'no tracking'})`);
-          if (s.packed?.backordered.length) await setOrder(x, { status: 'partially_shipped' });
+          const partial = !!s.packed?.backordered.length;
+          if (partial) await setOrder(x, { status: 'partially_shipped' });
+          await publishEvent(x.tx, x.names, {
+            type: 'order.shipped',
+            tenantId: c.tenantId,
+            subjectId: c.orderId,
+            data: { orderId: c.orderId, reference: c.channelOrderNumber, shipment: s.n, trackingNumber: s.label?.trackingNumber ?? null, carrier: 'bilis', partial },
+          });
           return done();
         },
       },

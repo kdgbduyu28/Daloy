@@ -16,6 +16,8 @@ export interface Exec<C> {
   run: RunRow;
   ctx: C;
   now: Date;
+  /** Exchange names, for steps that publish business events. */
+  names: TopologyNames;
   note(kind: string, message: string, detail?: object): Promise<void>;
 }
 
@@ -100,6 +102,7 @@ class Run<C extends EngineState> {
       run: row,
       ctx,
       now,
+      names: deps.names,
       note: (kind, message, detail) => addTimeline(tx, { tenantId: row.tenant_id, orderId: row.subject_id, kind, message, detail }),
     };
   }

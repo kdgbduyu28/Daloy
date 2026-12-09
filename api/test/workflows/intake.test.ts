@@ -25,8 +25,9 @@ test('the same channel order twice → one order, one run, one advance event', a
   const b = await intake(db, ids.tenants['kape-tayo'], o);
   expect(a.created).toBe(true);
   expect(b).toEqual({ orderId: a.orderId, runId: a.runId, created: false });
-  const outbox = await withScope(db, { kind: 'system' }, (tx) => tx.selectFrom('outbox').select(['routing_key']).execute());
-  expect(outbox).toEqual([{ routing_key: `workflow.advance.${ids.tenants['kape-tayo']}` }]);
+  const outbox = await withScope(db, { kind: 'system' }, (tx) => tx.selectFrom('outbox').select(['routing_key']).orderBy('id').execute());
+  const t = ids.tenants['kape-tayo'];
+  expect(outbox).toEqual([{ routing_key: `order.received.${t}` }, { routing_key: `workflow.advance.${t}` }]);
 });
 
 test('the same channel order id in two tenants is two orders', async () => {

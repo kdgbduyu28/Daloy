@@ -2,7 +2,8 @@ import { startConsumer, type ConsumerDeps } from '../messaging/consumer.js';
 import { withScope } from '../db/scope.js';
 import type { SimSystem } from '../db/schema.js';
 import { COMMANDS } from '../workflows/contract.js';
-import { commandQueue } from '../workflows/orchestrator.js';
+import { commandQueue, FANOUT_QUEUE } from '../workflows/orchestrator.js';
+import { fanOut } from '../webhooks/fanout.js';
 import { processInbound } from '../inbound/process.js';
 import { COMMAND_HANDLERS, pushInventory, type WorkerDeps } from './commands.js';
 import type { Envelope } from '../messaging/envelope.js';
@@ -41,6 +42,9 @@ export async function startWorkers(deps: ConsumerDeps & WorkerDeps & { prefix: s
     )),
     await startConsumer<P>(deps, commandQueue(deps.prefix, 'channel.inventory'), 'worker.channel.inventory', (tx, env) => pushInventory(tx, deps, env), health),
     await startConsumer<P>(deps, commandQueue(deps.prefix, 'partner.webhook'), 'worker.partner.webhook', (tx, env) => processInbound(tx, deps, env)),
+    await startConsumer<P>(deps, commandQueue(deps.prefix, FANOUT_QUEUE), 'worker.webhooks.fanout', async (tx, env) => {
+      await fanOut(tx, env);
+    }),
   ];
   return async () => {
     for (const s of stops) await s();
