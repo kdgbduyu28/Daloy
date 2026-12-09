@@ -113,6 +113,26 @@ first-party; in development Vite does the same.
 While the dashboard is open it sends a heartbeat, which keeps the demo order generator running.
 When the free API is asleep, it shows a "waking up" screen and keeps trying.
 
+## Public API and partner webhooks
+
+Brands integrate without the dashboard through a versioned REST API under `/v1`
+(guide: [docs/api.md](docs/api.md); interactive reference at `/docs` on the API):
+
+- **Per-brand API keys** (`Authorization: Bearer dly_…`), stored hashed; every request runs under
+  the brand's row-level-security scope, so a key cannot read another brand's data.
+- **Create orders** (`POST /v1/orders`, `Idempotency-Key` required: retries and concurrent
+  duplicates create one order), **read orders** with shipments and timelines, **read stock**.
+- **Rate limits** per key, one error shape, keyset pagination, OpenAPI 3.1 generated from the
+  TypeBox schemas the server validates with.
+- **Partner webhooks**: `order.received`, `order.shipped`, `order.cancelled`, `tracking.updated`
+  and `inventory.changed` are written in the same transaction as the change that caused them,
+  fanned out over RabbitMQ to one delivery per subscription, HMAC-signed
+  (`Daloy-Signature: t=…,v1=…`), retried at 30 s, 2 min, 10 min, 1 h and 6 h, logged with response
+  codes, and resendable. A brand's broken endpoint is switched off after 20 failed deliveries in a
+  row instead of filling Daloy's dead letters. Subscription URLs on private addresses are refused
+  (SSRF), on save and again before each delivery.
+- The dashboard has **API keys** (admin) and **Webhooks** (deliveries, attempts, resend) pages.
+
 ## Local setup (no Docker)
 
 Needs Postgres.app 17 on port 5435 and Homebrew RabbitMQ.

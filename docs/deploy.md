@@ -30,6 +30,9 @@ deploy hook after CI passes on `main`.
 1. Render → New → Blueprint → pick the `Daloy` repo. Fill in `DATABASE_URL`,
    `MIGRATION_DATABASE_URL` and `AMQP_URL` when asked.
 2. In the service's settings, copy the **Deploy Hook** URL.
+3. Public API settings (optional): `PUBLIC_API_RATE_LIMIT` (requests per key per minute, default
+   120). Leave `WEBHOOK_ALLOW_PRIVATE` **unset** in production: it allows plain-http webhook URLs
+   on private addresses and exists for local development and tests only.
 
 ## 4. GitHub
 
@@ -69,7 +72,11 @@ DATABASE_URL='<daloy_app url>' SEED_PASSWORD='<choose one>' \
   DALOY_BASE_URL='https://daloy-api.onrender.com' npm run seed
 ```
 
-The seed also creates the simulated partners' accounts (docs/partners). `DALOY_BASE_URL` is
+The seed also creates the simulated partners' accounts (docs/partners), one demo API key per brand
+and one demo webhook subscription per brand pointing at its simulated receiver
+(`/sim/brand-hooks/<brand>`). Set `DEMO_API_KEY_KAPE_TAYO`, `DEMO_API_KEY_BANIG_HOME` and
+`DEMO_API_KEY_LAKAD` (any `dly_…` strings) to choose the demo keys; otherwise the seed prints new
+ones once. `DALOY_BASE_URL` is
 where they send webhooks; if Render gives the service another URL, use that here and in the
 `DALOY_BASE_URL` / `PUBLIC_BASE_URL` settings, and run the seed again (it keeps credentials and
 only updates the webhook URLs).

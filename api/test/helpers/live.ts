@@ -1,3 +1,5 @@
+import { PUBLIC_EVENTS } from '../../src/events/publish.js';
+import { fanOut } from '../../src/webhooks/fanout.js';
 import type { AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
@@ -54,6 +56,11 @@ async function handle(live: Live, row: { exchange: string; routing_key: string; 
   const d = live.deps;
   try {
     await withScope(d.db, { kind: 'system' }, async (tx) => {
+      // Public business events go to the webhook fan-out, as their queue binding does.
+      if (row.exchange.endsWith('.events') && (PUBLIC_EVENTS as readonly string[]).includes(env.type)) {
+        await fanOut(tx, env);
+        return;
+      }
       if (row.exchange.endsWith('.events')) {
         await handleWorkflowEvent(tx, { names, now: () => live.now }, fulfillment, env);
         return;
