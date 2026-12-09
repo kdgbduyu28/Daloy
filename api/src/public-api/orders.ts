@@ -5,6 +5,11 @@ import { withScope } from '../db/scope.js';
 import { clientOrderView, toSummary } from '../orders/client-view.js';
 import { ApiError, apiCaller, SECURITY } from './common.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
+import { withIdempotency } from './idempotency.js';
+import { audit } from '../audit.js';
+import { CanonicalOrderSchema, type CanonicalOrder } from '../orders/canonical.js';
+import { receiveOrder } from '../orders/intake.js';
+import { topologyNames } from '../messaging/topology.js';
 
 const STATUSES = ['received', 'on_hold', 'processing', 'partially_shipped', 'shipped', 'cancelling', 'cancelled', 'return_expected', 'needs_attention'];
 const CHANNELS = ['shopify', 'palengke', 'retailer', 'api'];
@@ -32,8 +37,80 @@ export const OrderSchema = Type.Composite([
 export const ErrorSchema = Type.Object({ error: Type.String(), message: Type.String() }, { additionalProperties: true });
 const IdParams = Type.Object({ id: Type.String({ format: 'uuid' }) });
 
+const Canon = CanonicalOrderSchema.properties;
+export const CreateOrderBody = Type.Object(
+  {
+    reference: Type.String({ minLength: 1, maxLength: 100, description: 'Your own order number; unique per brand.' }),
+    customer: Canon.customer,
+    shipTo: Canon.shipTo,
+    lines: Type.Array(
+      Type.Object(
+        {
+          sku: Type.String({ minLength: 1, maxLength: 100, description: 'Warehouse SKU, as GET /v1/stock lists it.' }),
+          qty: Type.Integer({ minimum: 1, maximum: 10_000 }),
+          unitPriceMinor: Type.Integer({ minimum: 0, description: 'Price in centavos.' }),
+          title: Type.Optional(Type.String({ maxLength: 300 })),
+        },
+        { additionalProperties: false },
+      ),
+      { minItems: 1, maxItems: 100 },
+    ),
+    currency: Type.Literal('PHP'),
+    placedAt: Type.Optional(Type.String({ format: 'date-time' })),
+  },
+  { additionalProperties: false },
+);
+
 export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const db = app.db;
+  const names = topologyNames(app.config.amqpPrefix, app.config.retryDelaysMs.length);
+
+  app.post(
+    '/orders',
+    {
+      schema: {
+        tags: ['orders'],
+        summary: 'Create a manual or B2B order',
+        description: 'Requires an Idempotency-Key header. Lines name warehouse SKUs; unknown SKUs are refused before anything is stored.',
+        security: SECURITY,
+        headers: Type.Object({ 'idempotency-key': Type.String({ minLength: 1, maxLength: 255 }) }),
+        body: CreateOrderBody,
+        response: { 201: OrderSchema, 400: ErrorSchema, 409: ErrorSchema, 422: ErrorSchema },
+      },
+    },
+    async (req, reply) => {
+      const { keyId, tenantId } = apiCaller(req);
+      const b = req.body;
+      // Orders are written by Daloy, not by clients (RLS gives clients read access only), so this
+      // runs as system with every row tied to the key's tenant explicitly.
+      const r = await withScope(db, { kind: 'system' }, (tx) =>
+        withIdempotency(tx, { tenantId, key: req.headers['idempotency-key'] as string, method: 'POST', path: '/v1/orders', body: b }, async () => {
+          const skus = [...new Set(b.lines.map((l) => l.sku))];
+          const known = await tx.selectFrom('inventory_levels').select('warehouse_sku').where('tenant_id', '=', tenantId).where('warehouse_sku', 'in', skus).execute();
+          const unknown = skus.filter((s) => !known.some((k) => k.warehouse_sku === s));
+          if (unknown.length) throw new ApiError(422, 'unknown_sku', `Unknown SKU(s): ${unknown.join(', ')}`, { skus: unknown });
+          const order: CanonicalOrder = {
+            channel: 'api',
+            channelOrderId: b.reference,
+            channelOrderNumber: b.reference,
+            customer: b.customer,
+            shipTo: b.shipTo,
+            lines: b.lines.map((l) => ({ channelSku: l.sku, qty: l.qty, unitPriceMinor: l.unitPriceMinor, ...(l.title ? { title: l.title } : {}) })),
+            currency: 'PHP',
+            placedAt: b.placedAt ?? new Date().toISOString(),
+          };
+          const got = await receiveOrder(tx, names, tenantId, order);
+          if (!got.created) {
+            throw new ApiError(409, 'duplicate_reference', `An order with reference ${b.reference} already exists.`, { orderId: got.orderId });
+          }
+          await audit(tx, { actorId: null, tenantId, action: 'order.created_via_api', targetType: 'order', targetId: got.orderId, detail: { apiKeyId: keyId } });
+          return { status: 201, body: (await clientOrderView(tx, got.orderId))! };
+        }),
+      );
+      if (r.replayed) reply.header('idempotent-replayed', 'true');
+      return reply.code(r.status as 201).send(r.body);
+    },
+  );
 
   app.get(
     '/orders',

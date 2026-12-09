@@ -55,3 +55,13 @@ test('a client cannot write orders', async () => {
   const after = await withScope(db, { kind: 'system' }, (tx) => tx.selectFrom('orders').select('status').execute());
   expect(after.every((o) => o.status !== 'cancelled')).toBe(true);
 });
+
+test('an api order names warehouse SKUs: validate needs no mapping', async () => {
+  const { pump } = await import('../helpers/flow.js');
+  const { orderId } = await intake(db, ids.tenants['kape-tayo'], canonical({ channel: 'api', lines: [{ channelSku: 'KAPE-0001', qty: 1, unitPriceMinor: 45000 }] }));
+  await withScope(db, { kind: 'system' }, (tx) => tx.deleteFrom('sku_mappings').where('tenant_id', '=', ids.tenants['kape-tayo']).execute());
+  const cmds = await pump(db);
+  expect(cmds.map((c: { type: string }) => c.type)).toContain('wms.submit');
+  const run = await withScope(db, { kind: 'system' }, (tx) => tx.selectFrom('workflow_runs').select(['state', 'hold_reason']).where('subject_id', '=', orderId).executeTakeFirstOrThrow());
+  expect(run.hold_reason).toBeNull();
+});

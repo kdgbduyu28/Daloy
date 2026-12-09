@@ -141,6 +141,11 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
           await x.note('hold', `Address problem: ${bad.join('; ')}`);
           return hold('invalid_address');
         }
+        // /v1 orders name warehouse SKUs directly (checked against stock when they were posted).
+        if (c.channel === 'api') {
+          for (const l of c.lines) l.warehouseSku = l.channelSku;
+          return c.clientCode ? done() : hold('no_wms_client_code');
+        }
         const maps = await x.tx
           .selectFrom('sku_mappings')
           .select(['channel', 'channel_sku', 'warehouse_sku'])
