@@ -28,7 +28,7 @@ jobs:
           ref: ${{ env.SHA }}
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: api/package-lock.json
       - name: Migrate database
