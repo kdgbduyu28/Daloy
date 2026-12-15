@@ -194,7 +194,7 @@ export const publicWebhookRoutes: FastifyPluginAsyncTypebox = async (app) => {
 
   app.delete(
     '/webhooks/:id',
-    { schema: { tags: ['webhooks'], summary: 'Delete a subscription and its delivery history', security: SECURITY, params: IdParams, response: { 404: ErrorSchema } } },
+    { schema: { tags: ['webhooks'], summary: 'Delete a subscription and its delivery history', security: SECURITY, params: IdParams, response: { 204: Type.Null(), 404: ErrorSchema } } },
     async (req, reply) => {
       const { keyId, tenantId, scope } = apiCaller(req);
       await withScope(db, scope, async (tx) => {
@@ -202,7 +202,7 @@ export const publicWebhookRoutes: FastifyPluginAsyncTypebox = async (app) => {
         await tx.deleteFrom('webhook_subscriptions').where('id', '=', prev.id).execute();
         await audit(tx, { actorId: null, tenantId, action: 'webhook.deleted', targetType: 'webhook_subscription', targetId: prev.id, detail: { apiKeyId: keyId, url: prev.url } });
       });
-      return reply.code(204).send();
+      return reply.code(204).send(null);
     },
   );
 
