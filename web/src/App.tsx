@@ -17,6 +17,8 @@ import { Orders } from "./pages/Orders";
 import { Overview } from "./pages/Overview";
 import { Stock } from "./pages/Stock";
 import { Users } from "./pages/Users";
+import { ApiKeys } from "./pages/ApiKeys";
+import { Webhooks } from "./pages/Webhooks";
 import type { Role } from "./api/types";
 import type { ReactElement } from "react";
 
@@ -43,6 +45,8 @@ export function App() {
         <Route path="chaos" element={guard(STAFF, <Chaos />)} />
         <Route path="audit" element={guard(ENGINEERS, <Audit />)} />
         <Route path="users" element={guard(ADMINS, <Users />)} />
+        <Route path="webhooks" element={guard(EVERYONE, <Webhooks />)} />
+        <Route path="api-keys" element={guard(ADMINS, <ApiKeys />)} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

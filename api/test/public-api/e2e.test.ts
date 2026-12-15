@@ -1,0 +1,65 @@
+import type { Kysely } from 'kysely';
+import type { DB } from '../../src/db/schema.js';
+import { deliverDue } from '../../src/webhooks/deliver.js';
+import { verifySignature } from '../../src/webhooks/signing.js';
+import { appDb, ownerDb } from '../helpers/db.js';
+import { advance, drain, startLive, type Live } from '../helpers/live.js';
+
+let db: Kysely<DB>;
+let owner: Kysely<DB>;
+let live: Live;
+beforeAll(() => {
+  db = appDb();
+  owner = ownerDb();
+});
+beforeEach(async () => {
+  live = await startLive(db, owner);
+});
+afterEach(async () => {
+  await live.close();
+});
+afterAll(async () => {
+  await db.destroy();
+  await owner.destroy();
+});
+
+test('a brand subscribes, posts an order through /v1 and receives signed order.received then order.shipped', async () => {
+  const headers = (idem?: string) => ({ authorization: `Bearer ${live.ids.apiKeys['kape-tayo']}`, ...(idem ? { 'idempotency-key': idem } : {}) });
+  const subscribed = await live.app.inject({
+    method: 'POST',
+    url: '/v1/webhooks',
+    headers: headers('sub-1'),
+    payload: { url: `${live.base}/sim/brand-hooks/kape-tayo`, events: ['order.received', 'order.shipped'] },
+  });
+  expect(subscribed.statusCode).toBe(201);
+  const { secret } = subscribed.json();
+
+  const created = await live.app.inject({
+    method: 'POST',
+    url: '/v1/orders',
+    headers: headers('order-1'),
+    payload: {
+      reference: 'B2B-2001',
+      customer: { name: 'Cafe Uno' },
+      shipTo: { name: 'Cafe Uno', line1: '5 Katipunan Ave.', city: 'Quezon City', province: 'Metro Manila', postalCode: '1108', country: 'PH' },
+      lines: [{ sku: 'KAPE-0001', qty: 2, unitPriceMinor: 40000 }],
+      currency: 'PHP',
+    },
+  });
+  expect(created.statusCode).toBe(201);
+  const orderId = created.json().id;
+
+  await drain(live);
+  await advance(live, 20);
+  for (let i = 0; i < 5; i++) await deliverDue({ db, secretsKey: live.deps.secretsKey, allowPrivate: true });
+  expect(live.failures).toEqual([]);
+
+  const inbox = await db.selectFrom('sim.brand_inbox').selectAll().where('tenant_slug', '=', 'kape-tayo').orderBy('id').execute();
+  const bodies = inbox.map((m) => JSON.parse(m.body) as { type: string; data: { orderId: string } });
+  expect(bodies.filter((b) => b.data.orderId === orderId).map((b) => b.type)).toEqual(['order.received', 'order.shipped']);
+  for (const m of inbox) expect(verifySignature(secret, m.body, m.headers['daloy-signature']!)).toBe(true);
+
+  const order = await live.app.inject({ method: 'GET', url: `/v1/orders/${orderId}`, headers: headers() });
+  expect(order.json().status).toBe('shipped');
+  expect(order.json().shipments[0]?.trackingNumber).toEqual(expect.any(String));
+});

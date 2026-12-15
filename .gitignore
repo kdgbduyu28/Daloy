@@ -5,3 +5,8 @@ dist/
 coverage/
 *.log
 .vite/
+
+# Secrets and local settings
+.env.*
+.claude/settings.local.json
+!.env.example

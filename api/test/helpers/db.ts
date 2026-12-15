@@ -35,12 +35,20 @@ export async function resetDb(owner: Kysely<DB>): Promise<void> {
 export interface SeedIds {
   tenants: Record<'kape-tayo' | 'banig-home' | 'lakad', string>;
   users: Record<'admin' | 'engineer' | 'support' | 'kape' | 'banig' | 'lakad', string>;
+  /** Plaintext demo API keys (only their hashes are in the database). */
+  apiKeys: Record<'kape-tayo' | 'banig-home' | 'lakad', string>;
 }
+
+export const TEST_API_KEYS = {
+  'kape-tayo': 'dly_test_kape_tayo_0000000000000000000000000000',
+  'banig-home': 'dly_test_banig_home_000000000000000000000000000',
+  lakad: 'dly_test_lakad_00000000000000000000000000000000',
+} as const;
 
 /** Truncate, seed, and return the ids tests refer to. */
 export async function resetAndSeed(owner: Kysely<DB>, db: Kysely<DB>): Promise<SeedIds> {
   await resetDb(owner);
-  await seed(db, TEST_PASSWORD, { secretsKey: testConfig().secretsKey });
+  await seed(db, TEST_PASSWORD, { secretsKey: testConfig().secretsKey, apiKeys: TEST_API_KEYS });
   return withScope(db, { kind: 'system' }, async (tx) => {
     const tenants = await tx.selectFrom('tenants').select(['id', 'slug']).execute();
     const users = await tx.selectFrom('users').select(['id', 'email']).execute();
@@ -56,6 +64,7 @@ export async function resetAndSeed(owner: Kysely<DB>, db: Kysely<DB>): Promise<S
         banig: u('client@banighome.test'),
         lakad: u('client@lakad.test'),
       },
+      apiKeys: { ...TEST_API_KEYS },
     };
   });
 }

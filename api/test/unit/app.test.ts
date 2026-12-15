@@ -30,6 +30,6 @@ test('OpenAPI document is served', async () => {
   await app.ready();
   const doc = app.swagger() as { openapi: string; info: { title: string } };
   expect(doc.openapi).toMatch(/^3\./);
-  expect(doc.info.title).toBe('Daloy API');
+  expect(doc.info.title).toBe('Daloy public API');
   await app.close();
 });

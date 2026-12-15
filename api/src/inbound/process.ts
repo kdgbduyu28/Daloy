@@ -5,6 +5,7 @@ import { enqueue } from '../messaging/outbox.js';
 import type { TopologyNames } from '../messaging/topology.js';
 import type { CanonicalOrder } from '../orders/canonical.js';
 import { receiveOrder } from '../orders/intake.js';
+import { publishEvent } from '../events/publish.js';
 import { addTimeline } from '../orders/timeline.js';
 import { eventRoutingKey, type EventType } from '../workflows/contract.js';
 import { fromSariPurchaseOrder, fromShopifyRest, type ShopifyRestOrder } from './mapping.js';
@@ -118,7 +119,7 @@ export async function processInbound(tx: Tx, deps: InboundDeps, env: Envelope<Re
     case 'carrier': {
       const b = parseJson<{ trackingNumber: string; reference: string; status: string; events?: { status: string; at: string }[] }>(m.body);
       const ref = parseRef(b.reference);
-      const order = ref && (await tx.selectFrom('orders').select(['id', 'tenant_id']).where('id', '=', ref.orderId).executeTakeFirst());
+      const order = ref && (await tx.selectFrom('orders').select(['id', 'tenant_id', 'channel_order_number']).where('id', '=', ref.orderId).executeTakeFirst());
       if (!ref || !order) {
         outcome = `ignored: no Daloy order for ${b.reference}`;
         break;
@@ -135,6 +136,12 @@ export async function processInbound(tx: Tx, deps: InboundDeps, env: Envelope<Re
         .onConflict((oc) => oc.column('tracking_number').doUpdateSet({ status: b.status, events: JSON.stringify(b.events ?? []), updated_at: new Date() }))
         .execute();
       await addTimeline(tx, { tenantId: order.tenant_id, orderId: order.id, kind: 'tracking', message: `Parcel ${b.trackingNumber}: ${b.status.replaceAll('_', ' ')}` });
+      await publishEvent(tx, deps.names, {
+        type: 'tracking.updated',
+        tenantId: order.tenant_id,
+        subjectId: order.id,
+        data: { orderId: order.id, reference: order.channel_order_number, shipment: ref.shipment, trackingNumber: b.trackingNumber, status: b.status },
+      });
       outcome = `tracking ${b.status}`;
       break;
     }

@@ -21,6 +21,8 @@ export const NAV: NavItem[] = [
   { to: "/connections", label: "Connections", roles: STAFF },
   { to: "/mappings", label: "Mappings", roles: STAFF },
   { to: "/chaos", label: "Chaos", roles: STAFF },
+  { to: "/webhooks", label: "Webhooks", roles: EVERYONE },
+  { to: "/api-keys", label: "API keys", roles: ADMINS },
   { to: "/audit", label: "Audit", roles: ENGINEERS },
   { to: "/users", label: "Users", roles: ADMINS },
 ];

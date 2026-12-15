@@ -1,5 +1,6 @@
 import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
+import swaggerUi from '@fastify/swagger-ui';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Kysely } from 'kysely';
@@ -13,9 +14,11 @@ import { opsRoutes } from './ops/routes.js';
 import { connectionActionRoutes } from './ops/connection-actions.js';
 import { dashboardRoutes, type QueueDepth } from './ops/dashboard-routes.js';
 import { mappingRoutes } from './mappings/routes.js';
+import { integrationRoutes } from './ops/integration-routes.js';
 import type { DB } from './db/schema.js';
 import type { ChaosOptions } from './sim/chaos.js';
 import { registerSimulators } from './sim/index.js';
+import { publicApi } from './public-api/plugin.js';
 
 export interface AppDeps {
   config: Config;
@@ -67,12 +70,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     runWithContext({ correlationId: req.id }, done);
   });
 
+  // The published OpenAPI document covers the public /v1 API only; the dashboard's /api routes,
+  // partner webhooks and simulators are internal.
   await app.register(swagger, {
     openapi: {
       openapi: '3.1.0',
-      info: { title: 'Daloy API', version: '0.1.0' },
+      info: {
+        title: 'Daloy public API',
+        version: '1.0.0',
+        description: 'Orders, stock and webhooks for Pantalan Logistics client brands. See docs/api.md for idempotency, rate limits, errors, webhook signatures and versioning.',
+      },
+      servers: [{ url: '/' }],
+      components: { securitySchemes: { apiKey: { type: 'http', scheme: 'bearer', description: 'A brand API key: "Authorization: Bearer dly_…"' } } },
     },
+    transform: ({ schema, url }) => ({ schema: (url.startsWith('/v1') ? schema : { ...schema, hide: true }) as never, url }),
   });
+  await app.register(swaggerUi, { routePrefix: '/docs' });
   await app.register(cookie, { secret: deps.config.sessionSecret });
 
   app.get('/health', async () => ({ ok: true, commit: deps.config.commit }));
@@ -86,7 +99,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await app.register(dashboardRoutes);
     await app.register(connectionActionRoutes);
     await app.register(mappingRoutes);
+    await app.register(integrationRoutes);
     await app.register(hookRoutes, { now: deps.now });
+    await app.register(publicApi, { prefix: '/v1' });
     if (deps.config.sim.enabled) await registerSimulators(app, { db: deps.simDb ?? deps.db, config: deps.config.sim, chaos: deps.simChaos });
   }
 

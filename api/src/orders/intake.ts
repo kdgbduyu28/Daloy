@@ -6,6 +6,7 @@ import { eventRoutingKey } from '../workflows/contract.js';
 import { newFulfillmentContext } from '../workflows/fulfillment.js';
 import type { CanonicalOrder } from './canonical.js';
 import { addTimeline } from './timeline.js';
+import { publishEvent } from '../events/publish.js';
 
 /**
  * Store a canonical order and start its fulfillment run, in the caller's transaction.
@@ -72,8 +73,15 @@ export async function receiveOrder(
     message: `Order ${order.channelOrderNumber} received from ${order.channel}`,
     detail: { lines: order.lines.length },
   });
+  await publishEvent(tx, names, {
+    type: 'order.received',
+    tenantId,
+    subjectId: inserted.id,
+    data: { orderId: inserted.id, reference: order.channelOrderNumber, channel: order.channel, status: opts.cancelled ? 'cancelled' : 'received' },
+  });
   if (opts.cancelled) {
     await addTimeline(tx, { tenantId, orderId: inserted.id, kind: 'cancelled', message: `Cancelled in ${order.channel} before fulfilment started` });
+    await publishEvent(tx, names, { type: 'order.cancelled', tenantId, subjectId: inserted.id, data: { orderId: inserted.id, reference: order.channelOrderNumber } });
     return { orderId: inserted.id, runId: run.id, created: true };
   }
   await enqueue(

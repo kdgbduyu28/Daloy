@@ -52,7 +52,7 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
   const stopOrchestrator = await startOrchestrator({ db, broker, names, prefix: config.amqpPrefix, maxAttempts: config.retryDelaysMs.length + 1 });
   const scheduler = startScheduler(db, names, { onError: (err) => log('workflow scheduler failed; will retry', err) });
   const stopWorkers = await startWorkers({ db, broker, names, prefix: config.amqpPrefix, maxAttempts: config.retryDelaysMs.length + 1, secretsKey: config.secretsKey });
-  const jobs = startJobs({ db, names, secretsKey: config.secretsKey }, { slackWebhookUrl: config.slackWebhookUrl, onError: (job, err) => log(`${job} failed; will retry`, err) });
+  const jobs = startJobs({ db, names, secretsKey: config.secretsKey }, { slackWebhookUrl: config.slackWebhookUrl, webhooks: { allowPrivate: config.publicApi.webhookAllowPrivate }, onError: (job, err) => log(`${job} failed; will retry`, err) });
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   const clock = config.sim.enabled

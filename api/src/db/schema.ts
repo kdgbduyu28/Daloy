@@ -403,7 +403,95 @@ export interface AlertsTable {
   acknowledged_by: string | null;
 }
 
+export interface ApiKeysTable {
+  id: Generated<string>;
+  tenant_id: string;
+  name: string;
+  prefix: string;
+  key_hash: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  last_used_at: NullableTimestamp;
+  revoked_at: NullableTimestamp;
+}
+
+export interface IdempotencyKeysTable {
+  tenant_id: string;
+  key: string;
+  method: string;
+  path: string;
+  request_hash: string;
+  status_code: number | null;
+  response: ColumnType<unknown | null, string | null | undefined, string | null>;
+  created_at: Generated<Date>;
+}
+
+export interface ApiEventsTable {
+  id: string;
+  tenant_id: string;
+  type: string;
+  subject_id: string | null;
+  data: Json<Record<string, unknown>>;
+  created_at: Generated<Date>;
+}
+
+export interface WebhookSubscriptionsTable {
+  id: Generated<string>;
+  tenant_id: string;
+  url: string;
+  events: string[];
+  secret_sealed: string;
+  enabled: Generated<boolean>;
+  disabled_reason: string | null;
+  consecutive_failures: Generated<number>;
+  description: string | null;
+  created_at: Generated<Date>;
+  updated_at: Timestamp;
+}
+
+export type WebhookDeliveryStatus = 'pending' | 'delivered' | 'failed';
+export interface WebhookDeliveriesTable {
+  id: Generated<number>;
+  tenant_id: string;
+  subscription_id: string;
+  event_id: string;
+  status: ColumnType<WebhookDeliveryStatus, WebhookDeliveryStatus | undefined, WebhookDeliveryStatus>;
+  attempts: Generated<number>;
+  next_attempt_at: Timestamp;
+  lease_until: NullableTimestamp;
+  last_status_code: number | null;
+  last_error: string | null;
+  delivered_at: NullableTimestamp;
+  created_at: Generated<Date>;
+}
+
+export interface WebhookAttemptsTable {
+  id: Generated<number>;
+  tenant_id: string;
+  delivery_id: number;
+  at: Generated<Date>;
+  status_code: number | null;
+  error: string | null;
+  duration_ms: number;
+  response_excerpt: string | null;
+}
+
+export interface SimBrandInboxTable {
+  id: Generated<number>;
+  tenant_slug: string;
+  headers: Json<Record<string, string>>;
+  body: string;
+  received_at: Generated<Date>;
+}
+
 export interface DB {
+  api_keys: ApiKeysTable;
+  idempotency_keys: IdempotencyKeysTable;
+  api_events: ApiEventsTable;
+  webhook_subscriptions: WebhookSubscriptionsTable;
+  webhook_deliveries: WebhookDeliveriesTable;
+  webhook_attempts: WebhookAttemptsTable;
+  'sim.brand_inbox': SimBrandInboxTable;
   connections: ConnectionsTable;
   inbound_messages: InboundMessagesTable;
   tracking: TrackingTable;
