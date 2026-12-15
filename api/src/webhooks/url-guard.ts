@@ -83,3 +83,42 @@ export async function checkWebhookUrl(
   if (addrs.some(isPrivateAddress)) return { ok: false, reason: 'host resolves to a private or reserved address' };
   return { ok: true };
 }
+
+type LookupAddress = { address: string; family: number };
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+/**
+ * A `lookup` for net/tls connections that refuses private and reserved addresses at connect time.
+ *
+ * checkWebhookUrl vets the host first, but fetch would resolve it again when it connects, so a
+ * hostname with a short TTL could answer with a public address for the check and an internal one
+ * for the connection (DNS rebinding). Connecting through this lookup means the address that is
+ * checked is the address that is dialled. The URL's hostname is untouched, so the Host header and
+ * TLS SNI/certificate checks still use it.
+ */
+export function guardedLookup(opts: { allowPrivate: boolean; resolve?: Resolver }) {
+  return (hostname: string, options: { all?: boolean } | number | undefined, callback: LookupCallback): void => {
+    const all = typeof options === 'object' && options !== null && options.all === true;
+    const host = hostname.replace(/^\[|\]$/g, '');
+    const resolving = isIP(host) ? Promise.resolve([host]) : (opts.resolve ?? defaultResolve)(host);
+    resolving.then(
+      (addrs) => {
+        if (addrs.length === 0) {
+          callback(Object.assign(new Error(`${host} does not resolve`), { code: 'ENOTFOUND' }), '');
+          return;
+        }
+        if (!opts.allowPrivate) {
+          const bad = addrs.find(isPrivateAddress);
+          if (bad !== undefined) {
+            callback(Object.assign(new Error(`url_not_allowed: ${host} resolves to a private or reserved address`), { code: 'EPRIVATEADDR' }), '');
+            return;
+          }
+        }
+        const list = addrs.map((address) => ({ address, family: isIP(address) }));
+        if (all) callback(null, list);
+        else callback(null, list[0]!.address, list[0]!.family);
+      },
+      (err: NodeJS.ErrnoException) => callback(err, ''),
+    );
+  };
+}

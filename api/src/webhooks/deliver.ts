@@ -1,11 +1,12 @@
 import { sql, type Kysely } from 'kysely';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { raiseAlert } from '../alerts/alerts.js';
 import { openSecrets } from '../connections/crypto.js';
 import type { Tx } from '../db/client.js';
 import type { DB } from '../db/schema.js';
 import { withScope } from '../db/scope.js';
 import { signatureHeader } from './signing.js';
-import { checkWebhookUrl, type Resolver } from './url-guard.js';
+import { checkWebhookUrl, guardedLookup, type Resolver } from './url-guard.js';
 
 /** Waits after failed attempts 1–5; the 6th failure gives up. */
 export const BACKOFF_MS = [30_000, 120_000, 600_000, 3_600_000, 21_600_000];
@@ -81,19 +82,31 @@ export async function deliverDue(d: DeliverDeps, limit = 20): Promise<{ delivere
   });
 
   const result = { delivered: 0, retried: 0, failed: 0 };
+  if (claimed.length === 0) return result;
   const queue = [...claimed];
+  // Connections dial only addresses that pass the SSRF check (see guardedLookup).
+  const dispatcher = pinnedDispatcher(d);
   const worker = async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
-      const outcome = c.enabled ? await send(d, c, now) : { statusCode: null, error: 'subscription disabled', durationMs: 0, excerpt: null };
+      const outcome = c.enabled ? await send(d, c, now, dispatcher) : { statusCode: null, error: 'subscription disabled', durationMs: 0, excerpt: null };
       const kind = await record(d, c, outcome, now);
       result[kind]++;
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, claimed.length) }, worker));
+  try {
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, claimed.length) }, worker));
+  } finally {
+    await dispatcher.close().catch(() => {});
+  }
   return result;
 }
 
-async function send(d: DeliverDeps, c: Claimed, now: Date): Promise<Outcome> {
+/** An HTTP agent whose DNS lookups re-apply the webhook URL guard, so the vetted address is the one dialled. */
+export function pinnedDispatcher(d: Pick<DeliverDeps, 'allowPrivate' | 'resolve'>): Agent {
+  return new Agent({ connect: { lookup: guardedLookup({ allowPrivate: d.allowPrivate, resolve: d.resolve }) } });
+}
+
+async function send(d: DeliverDeps, c: Claimed, now: Date, dispatcher: Agent): Promise<Outcome> {
   const started = Date.now();
   const guard = await checkWebhookUrl(c.url, { allowPrivate: d.allowPrivate, resolve: d.resolve });
   if (!guard.ok) return { statusCode: null, error: `url_not_allowed: ${guard.reason}`, durationMs: 0, excerpt: null };
@@ -105,8 +118,10 @@ async function send(d: DeliverDeps, c: Claimed, now: Date): Promise<Outcome> {
     return { statusCode: null, error: 'signing secret cannot be opened', durationMs: 0, excerpt: null };
   }
   try {
-    const res = await (d.fetch ?? fetch)(c.url, {
+    const doFetch = d.fetch ?? (undiciFetch as unknown as typeof fetch);
+    const res = await doFetch(c.url, {
       method: 'POST',
+      dispatcher,
       redirect: 'manual',
       signal: AbortSignal.timeout(d.timeoutMs ?? 10_000),
       headers: {
@@ -119,13 +134,15 @@ async function send(d: DeliverDeps, c: Claimed, now: Date): Promise<Outcome> {
         'daloy-signature': signatureHeader(secret, body, now),
       },
       body,
-    });
+    } as RequestInit);
     const text = (await res.text().catch(() => '')).slice(0, 500);
     const ok = res.status >= 200 && res.status < 300;
     return { statusCode: res.status, error: ok ? null : res.status >= 300 && res.status < 400 ? 'redirects are not followed' : `HTTP ${res.status}`, durationMs: Date.now() - started, excerpt: text || null };
   } catch (err) {
     const e = err as Error;
-    const msg = e.name === 'TimeoutError' || e.name === 'AbortError' ? 'timeout' : (e.message ?? String(err));
+    // undici reports connection failures as "fetch failed" with the real reason in `cause`.
+    const cause = (e as { cause?: Error }).cause;
+    const msg = e.name === 'TimeoutError' || e.name === 'AbortError' ? 'timeout' : (cause?.message ?? e.message ?? String(err));
     return { statusCode: null, error: msg.slice(0, 500), durationMs: Date.now() - started, excerpt: null };
   }
 }
