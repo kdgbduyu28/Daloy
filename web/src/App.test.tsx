@@ -30,10 +30,10 @@ const navLabels = async () => {
 };
 
 describe("role-gated navigation", () => {
-  it("shows a client only its orders and stock", async () => {
+  it("shows a client only its orders, stock and webhooks", async () => {
     routeFetch({ ...common, "/api/auth/me": meFor("client") });
     renderApp("/");
-    expect(await navLabels()).toEqual(["Orders", "Stock"]);
+    expect(await navLabels()).toEqual(["Orders", "Stock", "Webhooks"]);
     // "/" is staff-only: the client lands on its orders instead.
     expect(await screen.findByRole("heading", { name: "Your orders" })).toBeInTheDocument();
   });
@@ -50,7 +50,7 @@ describe("role-gated navigation", () => {
   it("gives an admin every page", async () => {
     routeFetch({ ...common, "/api/auth/me": meFor("admin") });
     renderApp("/");
-    expect(await navLabels()).toEqual(["Overview", "Orders", "Stock", "Dead letters", "Alerts", "Connections", "Mappings", "Chaos", "Audit", "Users"]);
+    expect(await navLabels()).toEqual(["Overview", "Orders", "Stock", "Dead letters", "Alerts", "Connections", "Mappings", "Chaos", "Webhooks", "API keys", "Audit", "Users"]);
   });
 
   it("redirects a client who types an internal URL", async () => {
