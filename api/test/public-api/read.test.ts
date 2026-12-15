@@ -70,14 +70,17 @@ test('an order shows no internal detail', async () => {
 });
 
 test('paging with a cursor, and a garbage cursor is refused', async () => {
-  await owner.deleteFrom('orders').where('tenant_id', '=', ids.tenants['banig-home']).execute();
+  // orders has FORCE ROW LEVEL SECURITY, so even the owner role cannot clear earlier tests' rows;
+  // page over a reference only this test uses instead.
+  const ref = '#PAGE-' + Math.floor(Math.random() * 1e9);
   for (let i = 0; i < 3; i++) {
-    await intake(db, ids.tenants['banig-home'], canonical({ lines: [{ channelSku: 'BH-BANIG-QUEEN', qty: 1, unitPriceMinor: 1000 }] }));
+    await intake(db, ids.tenants['banig-home'], canonical({ channelOrderNumber: ref, lines: [{ channelSku: 'BH-BANIG-QUEEN', qty: 1, unitPriceMinor: 1000 }] }));
   }
-  const first = await get('/v1/orders?limit=2', 'banig-home');
+  const q = `reference=${encodeURIComponent(ref)}`;
+  const first = await get(`/v1/orders?limit=2&${q}`, 'banig-home');
   expect(first.json().data).toHaveLength(2);
   expect(first.json().nextCursor).toEqual(expect.any(String));
-  const second = await get(`/v1/orders?limit=2&cursor=${first.json().nextCursor}`, 'banig-home');
+  const second = await get(`/v1/orders?limit=2&${q}&cursor=${first.json().nextCursor}`, 'banig-home');
   expect(second.json().data).toHaveLength(1);
   expect(second.json().nextCursor).toBeNull();
   const seen = [...first.json().data, ...second.json().data].map((o: { id: string }) => o.id);
