@@ -4,6 +4,7 @@ import { api, post, put } from "../api/client";
 import type { ConnectionRow } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
 import { ENGINEERS, can } from "../auth/roles";
+import { FieldMappingEditor } from "../components/FieldMappingEditor";
 import { Badge, ErrorNote, Json, Loading, PageHeader } from "../components/ui";
 import { ago, label } from "../lib/format";
 
@@ -101,7 +102,7 @@ function XsltEditor({ c }: { c: ConnectionRow }) {
 
 function ConnectionCard({ c, engineer }: { c: ConnectionRow; engineer: boolean }) {
   const qc = useQueryClient();
-  const [panel, setPanel] = useState<"none" | "credentials" | "xslt">("none");
+  const [panel, setPanel] = useState<"none" | "credentials" | "xslt" | "fields">("none");
   const refresh = () => void qc.invalidateQueries({ queryKey: ["connections"] });
   const test = useMutation({
     mutationFn: () => post<{ ok: boolean | null; message: string }>(`/connections/${c.id}/test`),
@@ -145,6 +146,11 @@ function ConnectionCard({ c, engineer }: { c: ConnectionRow; engineer: boolean }
               Edit mapping
             </button>
           )}
+          {(c.system === "shopify" || c.system === "palengke") && (
+            <button className="btn-ghost" aria-expanded={panel === "fields"} onClick={() => setPanel((p) => (p === "fields" ? "none" : "fields"))}>
+              Edit field mapping
+            </button>
+          )}
           {test.data && (
             <span className={`text-sm ${test.data.ok ? "text-emerald-700" : test.data.ok === false ? "text-red-700" : "text-slate-600"}`}>{test.data.message}</span>
           )}
@@ -153,6 +159,7 @@ function ConnectionCard({ c, engineer }: { c: ConnectionRow; engineer: boolean }
       <ErrorNote error={test.error} />
       {panel === "credentials" && <CredentialsForm c={c} onDone={refresh} />}
       {panel === "xslt" && <XsltEditor c={c} />}
+      {panel === "fields" && <FieldMappingEditor connectionId={c.id} />}
     </li>
   );
 }

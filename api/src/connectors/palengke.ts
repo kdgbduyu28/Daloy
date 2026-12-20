@@ -86,7 +86,7 @@ export interface PalengkeOrderDetail {
   update_time?: number;
   buyer_username: string;
   total_amount: number;
-  recipient_address: { name: string; phone?: string; full_address: string; city: string; state: string; zipcode: string };
+  recipient_address: { name: string; phone?: string; full_address: string; city: string; state: string; zipcode: string; region?: string };
   item_list: { item_name: string; model_sku: string; model_quantity_purchased: number; model_discounted_price: number }[];
 }
 

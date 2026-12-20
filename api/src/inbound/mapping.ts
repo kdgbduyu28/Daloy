@@ -7,6 +7,7 @@ import type { ShopifyGqlOrder } from '../connectors/shopify.js';
 import type { PalengkeOrderDetail } from '../connectors/palengke.js';
 import { PermanentError } from '../messaging/errors.js';
 import { CanonicalOrderSchema, type CanonicalOrder } from '../orders/canonical.js';
+import { applyRules, type FieldRules, type FieldSystem } from './fields.js';
 
 // Value.Check knows no formats until they are registered (Fastify's ajv has its own).
 if (!FormatRegistry.Has('date-time')) FormatRegistry.Set('date-time', (v) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i.test(v) && !Number.isNaN(Date.parse(v)));
@@ -30,14 +31,15 @@ export interface ShopifyRestOrder {
   phone?: string;
   created_at: string;
   cancelled_at: string | null;
-  line_items: { id: number; sku: string; title?: string; quantity: number; price: string }[];
-  shipping_address: { first_name?: string; last_name?: string; address1: string; city: string; province: string; zip: string; phone?: string };
+  note?: string | null;
+  line_items: { id: number; sku: string; title?: string; variant_title?: string | null; vendor?: string | null; quantity: number; price: string }[];
+  shipping_address: { first_name?: string; last_name?: string; company?: string | null; address1: string; address2?: string | null; city: string; province: string; zip: string; phone?: string };
 }
 
-export function fromShopifyRest(o: ShopifyRestOrder): CanonicalOrder {
+export function fromShopifyRest(o: ShopifyRestOrder, rules: FieldRules = {}): CanonicalOrder {
   const a = o.shipping_address;
   const name = cut([a.first_name, a.last_name].filter(Boolean).join(' '), 200);
-  return checked({
+  const order: CanonicalOrder = {
     channel: 'shopify',
     channelOrderId: o.admin_graphql_api_id,
     channelOrderNumber: o.name,
@@ -46,13 +48,21 @@ export function fromShopifyRest(o: ShopifyRestOrder): CanonicalOrder {
     lines: o.line_items.map((l) => ({ channelSku: l.sku, lineRef: String(l.id), title: l.title ? cut(l.title, 300) : undefined, qty: l.quantity, unitPriceMinor: minor(l.price) })),
     currency: 'PHP',
     placedAt: o.created_at,
-  });
+  };
+  const values = {
+    order: {
+      name, firstName: a.first_name, lastName: a.last_name, company: a.company, address1: a.address1, address2: a.address2,
+      city: a.city, province: a.province, zip: a.zip, shipPhone: a.phone, email: o.email, phone: o.phone, note: o.note,
+    },
+    lines: o.line_items.map((l) => ({ title: l.title, variantTitle: l.variant_title, vendor: l.vendor, sku: l.sku })),
+  };
+  return checked(applyRules(order, values, rules));
 }
 
 /** Shopify GraphQL order node (backup poll). Same canonical result as the webhook. */
-export function fromShopifyGql(o: ShopifyGqlOrder): CanonicalOrder {
+export function fromShopifyGql(o: ShopifyGqlOrder, rules: FieldRules = {}): CanonicalOrder {
   const a = o.shippingAddress;
-  return checked({
+  const order: CanonicalOrder = {
     channel: 'shopify',
     channelOrderId: o.id,
     channelOrderNumber: o.name,
@@ -67,12 +77,20 @@ export function fromShopifyGql(o: ShopifyGqlOrder): CanonicalOrder {
     })),
     currency: 'PHP',
     placedAt: o.createdAt,
-  });
+  };
+  const values = {
+    order: {
+      name: a.name, firstName: a.firstName, lastName: a.lastName, company: a.company, address1: a.address1, address2: a.address2,
+      city: a.city, province: a.province, zip: a.zip, shipPhone: a.phone, email: o.email, phone: o.phone, note: o.note,
+    },
+    lines: o.lineItems.nodes.map((l) => ({ title: l.title, variantTitle: l.variantTitle, vendor: l.vendor, sku: l.sku })),
+  };
+  return checked(applyRules(order, values, rules));
 }
 
-export function fromPalengke(o: PalengkeOrderDetail): CanonicalOrder {
+export function fromPalengke(o: PalengkeOrderDetail, rules: FieldRules = {}): CanonicalOrder {
   const a = o.recipient_address;
-  return checked({
+  const order: CanonicalOrder = {
     channel: 'palengke',
     channelOrderId: o.order_sn,
     channelOrderNumber: o.order_sn,
@@ -89,7 +107,12 @@ export function fromPalengke(o: PalengkeOrderDetail): CanonicalOrder {
     lines: o.item_list.map((l) => ({ channelSku: l.model_sku, title: cut(l.item_name, 300), qty: l.model_quantity_purchased, unitPriceMinor: minor(l.model_discounted_price) })),
     currency: 'PHP',
     placedAt: new Date(o.create_time * 1000).toISOString(),
-  });
+  };
+  const values = {
+    order: { buyer: o.buyer_username, name: a.name, phone: a.phone, fullAddress: a.full_address, city: a.city, state: a.state, zipcode: a.zipcode, region: a.region },
+    lines: o.item_list.map((l) => ({ itemName: l.item_name, modelSku: l.model_sku })),
+  };
+  return checked(applyRules(order, values, rules));
 }
 
 export const DEFAULT_XSLT = readFileSync(new URL('./xslt/sari-po.xsl', import.meta.url), 'utf8');
@@ -127,6 +150,24 @@ export async function fromSariPurchaseOrder(soap: string, xslt = DEFAULT_XSLT): 
     placedAt: /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T00:00:00+08:00` : date,
   });
 }
+
+/** Made-up orders with every optional field filled, to show what a field mapping does. */
+const SAMPLE_SHOPIFY: ShopifyRestOrder = {
+  id: 1001, admin_graphql_api_id: 'gid://shopify/Order/1001', name: '#1001', email: 'maria@example.test', phone: '09170000001',
+  created_at: '2026-12-05T09:00:00+08:00', cancelled_at: null, note: 'Leave with the guard',
+  line_items: [{ id: 1, sku: 'SAMPLE-SKU', title: 'Sample Coffee', variant_title: '250 g', vendor: 'Sample Brand', quantity: 2, price: '450.00' }],
+  shipping_address: {
+    first_name: 'Maria', last_name: 'Santos', company: 'Santos Trading', address1: '12 Mabini St.', address2: 'Barangay Malaya',
+    city: 'Quezon City', province: 'Metro Manila', zip: '1101', phone: '09170000002',
+  },
+};
+const SAMPLE_PALENGKE: PalengkeOrderDetail = {
+  order_sn: 'SAMPLE-1', order_status: 'READY_TO_SHIP', create_time: 1_796_432_400, buyer_username: 'maria_s', total_amount: 900,
+  recipient_address: { name: 'Maria Santos', phone: '09170000002', full_address: '12 Mabini St., Barangay Malaya, Quezon City, Metro Manila', city: 'Quezon City', state: 'Metro Manila', zipcode: '1101', region: 'PH' },
+  item_list: [{ item_name: 'Sample Coffee 250 g', model_sku: 'SAMPLE-SKU', model_quantity_purchased: 2, model_discounted_price: 450 }],
+};
+export const sampleOrder = (system: FieldSystem, rules: FieldRules = {}): CanonicalOrder =>
+  system === 'shopify' ? fromShopifyRest(SAMPLE_SHOPIFY, rules) : fromPalengke(SAMPLE_PALENGKE, rules);
 
 /** A known-good purchase order, used to check an XSLT before it is saved. */
 export const SAMPLE_PURCHASE_ORDER = `<?xml version="1.0" encoding="utf-8"?>

@@ -158,6 +158,25 @@ export interface ConnectionRow {
   secretFields: string[];
 }
 
+export interface FieldRule {
+  from: string[];
+  separator: string;
+}
+export type FieldRules = Record<string, FieldRule>;
+export interface FieldMapping {
+  targets: { key: string; label: string; scope: "order" | "line" }[];
+  sources: { key: string; label: string; scope: "order" | "line" }[];
+  separators: string[];
+  maxSources: number;
+  rules: FieldRules;
+  preview: MappedOrder;
+}
+export interface MappedOrder {
+  customer: Record<string, string>;
+  shipTo: Record<string, string>;
+  lines: { title?: string }[];
+}
+
 export interface Overview {
   hours: { hour: string; received: number; shipped: number }[];
   byStatus: Partial<Record<OrderStatus, number>>;

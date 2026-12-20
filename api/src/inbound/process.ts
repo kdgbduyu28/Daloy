@@ -8,6 +8,7 @@ import { receiveOrder } from '../orders/intake.js';
 import { publishEvent } from '../events/publish.js';
 import { addTimeline } from '../orders/timeline.js';
 import { eventRoutingKey, type EventType } from '../workflows/contract.js';
+import { savedRules } from './fields.js';
 import { fromSariPurchaseOrder, fromShopifyRest, type ShopifyRestOrder } from './mapping.js';
 
 export interface InboundDeps {
@@ -88,7 +89,8 @@ export async function processInbound(tx: Tx, deps: InboundDeps, env: Envelope<Re
         break;
       }
       const o = parseJson<ShopifyRestOrder>(m.body);
-      outcome = await receiveFromChannel(tx, names, m.tenant_id, fromShopifyRest(o), m.topic === 'orders/cancelled' || !!o.cancelled_at);
+      const conn = await tx.selectFrom('connections').select('config').where('id', '=', m.connection_id).executeTakeFirstOrThrow();
+      outcome = await receiveFromChannel(tx, names, m.tenant_id, fromShopifyRest(o, savedRules('shopify', conn.config)), m.topic === 'orders/cancelled' || !!o.cancelled_at);
       break;
     }
     case 'retailer': {

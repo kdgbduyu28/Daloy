@@ -110,6 +110,8 @@ first-party; in development Vite does the same.
   the API refuses support), or discard with a reason.
 - **Connections**: health, test call, write-only credentials (current values are never sent back),
   and the Sari Retail purchase-order XSLT, checked against a sample order before it is saved.
+- **Field mapping** on a Shopify or Palengke connection: choose which of the shop's fields fill each
+  order field (say, address line 1 plus line 2), with a preview and no code
 - **Mappings**, **Chaos** (break any simulated partner, or run a scenario), **Alerts**, **Audit**
   log and **Users**.
 - **Brands** see only their own orders and stock; the API enforces it, not just the menu.

@@ -5,6 +5,7 @@ import * as shopify from '../connectors/shopify.js';
 import type { DB } from '../db/schema.js';
 import { withScope } from '../db/scope.js';
 import type { TopologyNames } from '../messaging/topology.js';
+import { savedRules } from './fields.js';
 import { fromPalengke, fromShopifyGql } from './mapping.js';
 import { receiveFromChannel } from './process.js';
 
@@ -26,6 +27,7 @@ async function recordError(d: PollDeps, c: Connection, err: unknown) {
 export async function pollPalengke(d: PollDeps, c: Connection, now = new Date()): Promise<number> {
   try {
     return await withScope(d.db, { kind: 'system' }, async (tx) => {
+      const rules = savedRules('palengke', c.config);
       const to = Math.floor(now.getTime() / 1000);
       const since = typeof c.cursor.since === 'number' ? c.cursor.since : to - 86_400;
       const from = Math.max(since - OVERLAP_S, to - MAX_RANGE_S);
@@ -39,7 +41,7 @@ export async function pollPalengke(d: PollDeps, c: Connection, now = new Date())
       let n = 0;
       for (let i = 0; i < sns.length; i += 50) {
         for (const o of await palengke.orderDetails(tx, d.secretsKey, c.id, sns.slice(i, i + 50))) {
-          await receiveFromChannel(tx, d.names, c.tenantId!, fromPalengke(o), o.order_status === 'CANCELLED');
+          await receiveFromChannel(tx, d.names, c.tenantId!, fromPalengke(o, rules), o.order_status === 'CANCELLED');
           n++;
         }
       }
@@ -57,6 +59,7 @@ export async function pollPalengke(d: PollDeps, c: Connection, now = new Date())
 export async function pollShopify(d: PollDeps, c: Connection, now = new Date()): Promise<number> {
   try {
     return await withScope(d.db, { kind: 'system' }, async (tx) => {
+      const rules = savedRules('shopify', c.config);
       const since = typeof c.cursor.updatedAtMin === 'string' ? c.cursor.updatedAtMin : new Date(now.getTime() - 86_400_000).toISOString();
       let after: string | null = null;
       let newest = since;
@@ -64,7 +67,7 @@ export async function pollShopify(d: PollDeps, c: Connection, now = new Date()):
       do {
         const page = await shopify.ordersSince(c, new Date(Date.parse(since) - OVERLAP_S * 1000).toISOString(), after);
         for (const o of page.nodes) {
-          await receiveFromChannel(tx, d.names, c.tenantId!, fromShopifyGql(o), !!o.cancelledAt);
+          await receiveFromChannel(tx, d.names, c.tenantId!, fromShopifyGql(o, rules), !!o.cancelledAt);
           if (o.updatedAt > newest) newest = o.updatedAt;
           n++;
         }
