@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { Tx } from '../db/client.js';
 import { enqueue } from '../messaging/outbox.js';
 import { newEnvelope } from '../messaging/envelope.js';
@@ -44,6 +45,7 @@ export async function receiveOrder(
       currency: order.currency,
       total_minor: order.lines.reduce((s, l) => s + l.qty * l.unitPriceMinor, 0),
       placed_at: order.placedAt,
+      ship_by: sql<Date>`now() + (select ship_within_hours from tenants where id = ${tenantId}) * interval '1 hour'`,
       ...(opts.cancelled ? { status: 'cancelled' as const } : {}),
     })
     .onConflict((oc) => oc.columns(['tenant_id', 'channel', 'channel_order_id']).doNothing())

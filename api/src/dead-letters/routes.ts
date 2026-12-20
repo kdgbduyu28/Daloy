@@ -3,12 +3,15 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyReply } from 'fastify';
 import { authed, requireRole } from '../auth/guard.js';
 import { withScope } from '../db/scope.js';
+import { isShared, PARTNERS } from '../messaging/partner.js';
 import {
   DeadLetterError,
+  deadLetterGroups,
   discardDeadLetter,
   getDeadLetter,
   listDeadLetters,
   replayDeadLetter,
+  replayGroup,
 } from './service.js';
 
 const Status = Type.Union([Type.Literal('open'), Type.Literal('replayed'), Type.Literal('discarded')]);
@@ -46,6 +49,37 @@ export const deadLetterRoutes: FastifyPluginAsyncTypebox = async (app) => {
         listDeadLetters(tx, { status: q.status, queue: q.queue, tenantId: q.tenant, limit: q.limit, before: q.before }),
       );
       return { items };
+    },
+  );
+
+  app.get(
+    '/api/dead-letters/groups',
+    { preHandler: staffOnly, schema: { tags: ['dead letters'], description: 'Open dead letters per partner connection.' } },
+    async (req) => ({ items: await withScope(db, authed(req).scope, deadLetterGroups) }),
+  );
+
+  app.post(
+    '/api/dead-letters/replay-group',
+    {
+      preHandler: staffOnly,
+      schema: {
+        tags: ['dead letters'],
+        description: "Replay one partner's open dead letters as they are, oldest first, up to `upToId`. At most 100 per call.",
+        body: Type.Object({
+          partner: Type.Union([...PARTNERS.map((p) => Type.Literal(p)), Type.Null()]),
+          tenantId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
+          upToId: Type.Integer({ minimum: 1 }),
+        }),
+        response: { 202: Type.Object({ replayed: Type.Integer(), remaining: Type.Integer() }), 400: ErrorBody },
+      },
+    },
+    async (req, reply) => {
+      const { user, scope } = authed(req);
+      const { partner, tenantId, upToId } = req.body;
+      // A sales channel is one brand's shop; naming the brand keeps a click from reaching the others.
+      const perBrand = partner !== null && !isShared(partner);
+      if (perBrand !== (tenantId !== null)) return reply.code(400).send({ error: perBrand ? 'tenant_required' : 'tenant_not_allowed' });
+      return reply.code(202).send(await withScope(db, scope, (tx) => replayGroup(tx, user, { partner, tenantId, upToId })));
     },
   );
 

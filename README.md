@@ -88,6 +88,10 @@ Daloy talks to every partner over HTTP with credentials sealed in Postgres (AES-
   done" answers treated as success). 408/429/5xx and broken bodies are retried; other 4xx park.
 - **Inventory sync**: every 5 minutes (or `POST /api/inventory/sync`), stock from the WMS becomes
   the ledger's on-hand, and only changed availability is pushed to Shopify and Palengke.
+- **Watching for trouble**: every order gets a ship-by time (24 hours after it arrives, adjustable
+  per brand); Daloy warns when a quarter of it is left and again when it runs out. A partner whose
+  calls start failing well above its usual rate raises one alert. Dead letters can be replayed a
+  whole partner at a time once it answers again.
 - **Alerts**: dead letters, orders needing attention and manual steps appear at `GET /api/alerts`,
   and in Slack when `SLACK_WEBHOOK_URL` is set.
 

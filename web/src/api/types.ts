@@ -32,6 +32,9 @@ export interface OrderSummary {
   totalMinor: number | null;
   receivedAt: string;
   updatedAt: string;
+  /** Staff only. */
+  shipBy?: string | null;
+  shipAlert?: "due_soon" | "late" | null;
 }
 
 export interface OrderLine {
@@ -91,6 +94,7 @@ export interface OrderDetail {
   totalMinor: number | null;
   placedAt: string | null;
   receivedAt: string;
+  shipBy?: string | null;
   tracking: TrackingRow[];
   timeline: TimelineEntry[];
   steps: StepRow[];
@@ -128,6 +132,17 @@ export interface DeadLetter extends DeadLetterSummary {
   resolvedBy: string | null;
   resolvedAt: string | null;
   resolution: Record<string, unknown> | null;
+}
+
+export interface DeadLetterGroup {
+  partner: System | null;
+  tenantId: string | null;
+  tenantName: string | null;
+  open: number;
+  replayable: number;
+  newestId: number;
+  lastError: string;
+  answering: boolean | null;
 }
 
 export interface ConnectionRow {
@@ -200,6 +215,7 @@ export interface Tenant {
   slug: string;
   name: string;
   wmsClientCode: string | null;
+  shipWithinHours?: number;
 }
 
 export interface StockRow {

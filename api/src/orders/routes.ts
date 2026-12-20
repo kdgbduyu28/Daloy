@@ -47,7 +47,7 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
         let q = tx
           .selectFrom('orders')
           .innerJoin('tenants', 'tenants.id', 'orders.tenant_id')
-          .select(['orders.id', 'orders.tenant_id as tenantId', 'tenants.name as tenantName', 'orders.channel', 'orders.channel_order_number as channelOrderNumber', 'orders.status', 'orders.hold_reason as holdReason', 'orders.total_minor as totalMinor', 'orders.received_at as receivedAt', 'orders.updated_at as updatedAt'])
+          .select(['orders.id', 'orders.tenant_id as tenantId', 'tenants.name as tenantName', 'orders.channel', 'orders.channel_order_number as channelOrderNumber', 'orders.status', 'orders.hold_reason as holdReason', 'orders.total_minor as totalMinor', 'orders.received_at as receivedAt', 'orders.updated_at as updatedAt', ...(scope.kind === 'client' ? [] : (['orders.ship_by as shipBy', 'orders.ship_alert as shipAlert'] as const))])
           .orderBy('orders.received_at', 'desc')
           .limit(f.limit ?? 50);
         if (f.status) q = q.where('orders.status', '=', f.status as never);
@@ -101,6 +101,8 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       totalMinor: o.total_minor,
       placedAt: o.placed_at,
       receivedAt: o.received_at,
+      // Internal targets: the client portal does not show them.
+      ...(client ? {} : { shipBy: o.ship_by, shipAlert: o.ship_alert }),
       tracking,
       // The client portal shows the brand's order and its progress, not Daloy's internals.
       ...(client
