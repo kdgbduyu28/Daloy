@@ -5,6 +5,8 @@ dist/
 coverage/
 *.log
 .vite/
+playwright-report/
+test-results/
 
 # Secrets and local settings
 .env.*

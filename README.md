@@ -167,4 +167,12 @@ npm test                        # needs TEST_* URLs in api/.env (Postgres + Rabb
 npm run lint && npm run typecheck
 cd ../web
 npm run typecheck && npm test && npm run build
+npx playwright install chromium # once; downloads a browser
+npm run e2e                     # needs the same TEST_* URLs
 ```
+
+`npm run e2e` drives the real dashboard, API, simulators and RabbitMQ in a browser: sign-in,
+overview, an order's timeline, replaying a dead letter, breaking the warehouse and mending it, and a
+brand seeing only its own orders. It also checks every page against WCAG 2.1 A and AA with axe. It
+starts its own servers on ports 8031 and 5191, with quick retries and a fast warehouse, against
+the test database. CI runs it on every push.

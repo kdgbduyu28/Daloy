@@ -69,3 +69,60 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management-alpine
+        ports: ['5672:5672']
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 10s --health-timeout 10s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://daloy_app:app@localhost:5432/daloy_test
+      TEST_MIGRATION_DATABASE_URL: postgres://daloy_owner:owner@localhost:5432/daloy_test
+      TEST_AMQP_URL: amqp://guest:guest@localhost:5672
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            web/package-lock.json
+      - name: Create roles and test database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          create role daloy_owner login password 'owner';
+          create role daloy_app login nobypassrls password 'app';
+          create database daloy_test owner daloy_owner;
+          grant connect on database daloy_test to daloy_app;
+          SQL
+      - run: npm ci
+        working-directory: api
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Playwright migrates and seeds the test database, then starts the API and the dashboard.
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7

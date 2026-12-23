@@ -39,7 +39,7 @@ export function ThroughputChart({ hours }: { hours: Hour[] }) {
       </div>
 
       {asTable ? (
-        <div className="max-h-72 overflow-auto">
+        <div className="max-h-72 overflow-auto" role="region" aria-label="Orders received per hour" tabIndex={0}>
           <table className="table">
             <thead>
               <tr>
