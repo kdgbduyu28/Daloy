@@ -92,6 +92,8 @@ Daloy talks to every partner over HTTP with credentials sealed in Postgres (AES-
   per brand); Daloy warns when a quarter of it is left and again when it runs out. A partner whose
   calls start failing well above its usual rate raises one alert. Dead letters can be replayed a
   whole partner at a time once it answers again.
+- **Tracing** (off by default): one OpenTelemetry trace follows an order from the HTTP request through
+  the outbox, RabbitMQ and the partner calls. See [docs/tracing.md](docs/tracing.md).
 - **Alerts**: dead letters, orders needing attention and manual steps appear at `GET /api/alerts`,
   and in Slack when `SLACK_WEBHOOK_URL` is set.
 
