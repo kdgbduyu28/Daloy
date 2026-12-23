@@ -1,7 +1,7 @@
 import type { Connection } from '../connections/store.js';
 import type { ShipTo } from '../orders/canonical.js';
 import type { WarehouseLine } from '../workflows/contract.js';
-import { partnerRequest } from './http.js';
+import { partnerRequest, pathPattern } from './http.js';
 
 /** Pantalan WMS (docs/partners/pantalan-wms.md). */
 export interface WmsOrderView {
@@ -11,7 +11,7 @@ export interface WmsOrderView {
 }
 
 const call = <T>(c: Connection, method: 'GET' | 'POST', path: string, json?: unknown, accept?: number[]) =>
-  partnerRequest<T>({ label: `Pantalan WMS ${method} ${path.split('?')[0]}`, method, url: `${c.baseUrl}${path}`, headers: { 'x-api-key': c.secrets.apiKey! }, json, accept });
+  partnerRequest<T>({ partner: 'wms', operation: `${method} ${pathPattern(path)}`, label: `Pantalan WMS ${method} ${path.split('?')[0]}`, method, url: `${c.baseUrl}${path}`, headers: { 'x-api-key': c.secrets.apiKey! }, json, accept });
 
 export async function submitOrder(c: Connection, o: { clientCode: string; externalRef: string; channelOrderNumber: string; lines: WarehouseLine[]; shipTo: ShipTo }) {
   const r = await call<WmsOrderView & { error?: string; skus?: string[] }>(c, 'POST', '/orders', o, [422]);

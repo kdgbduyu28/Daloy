@@ -1,4 +1,7 @@
+import type { SimSystem } from '../db/schema.js';
 import { PermanentError } from '../messaging/errors.js';
+import { partnerSpan } from '../tracing.js';
+import type { Span } from '@opentelemetry/api';
 
 /** Worth retrying: 408, 429, 5xx, network errors, timeouts and unreadable bodies. */
 export class PartnerTransientError extends Error {
@@ -44,12 +47,24 @@ export interface RequestOptions {
   timeoutMs?: number;
   /** Who we were talking to, for error messages ("Pantalan WMS POST /orders"). */
   label: string;
+  /** For traces: the partner, and what was asked of it as a fixed name or path pattern (never ids). */
+  partner: SimSystem;
+  operation: string;
   fetchImpl?: typeof fetch;
 }
 
 export const PARTNER_TIMEOUT_MS = 10_000;
 
-export async function partnerRequest<T = unknown>(o: RequestOptions): Promise<PartnerResponse<T>> {
+/** `/orders/abc/label` → `/orders/:id/label`: a path fit for a trace. */
+export const pathPattern = (path: string) => path.split('?')[0]!.replace(/^(\/(?:orders|shipments)\/)[^/]+/, '$1:id');
+
+const methodOf = (o: RequestOptions) => o.method ?? (o.body === undefined && o.json === undefined ? 'GET' : 'POST');
+
+export function partnerRequest<T = unknown>(o: RequestOptions): Promise<PartnerResponse<T>> {
+  return partnerSpan(o.partner, o.operation, methodOf(o), (span) => request<T>(o, span));
+}
+
+async function request<T>(o: RequestOptions, span: Span): Promise<PartnerResponse<T>> {
   const headers: Record<string, string> = { accept: 'application/json', ...o.headers };
   let body = o.body;
   if (o.json !== undefined) {
@@ -59,7 +74,7 @@ export async function partnerRequest<T = unknown>(o: RequestOptions): Promise<Pa
   let res: Response;
   let text: string;
   try {
-    res = await (o.fetchImpl ?? fetch)(o.url, { method: o.method ?? (body === undefined ? 'GET' : 'POST'), headers, body, signal: AbortSignal.timeout(o.timeoutMs ?? PARTNER_TIMEOUT_MS) });
+    res = await (o.fetchImpl ?? fetch)(o.url, { method: methodOf(o), headers, body, signal: AbortSignal.timeout(o.timeoutMs ?? PARTNER_TIMEOUT_MS) });
     text = await res.text();
   } catch (err) {
     const e = err as Error;
@@ -67,6 +82,7 @@ export async function partnerRequest<T = unknown>(o: RequestOptions): Promise<Pa
     throw new PartnerTransientError(`${o.label}: ${why}`);
   }
   const s = res.status;
+  span.setAttribute('http.response.status_code', s);
   if (s === 408 || s === 429 || s >= 500) {
     // SOAP faults are 500s too, but the caller asked to see them.
     if (!o.accept?.includes(s)) {

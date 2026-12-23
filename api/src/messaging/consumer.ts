@@ -8,6 +8,7 @@ import { parseEnvelope, type Envelope, type Failure } from './envelope.js';
 import { PermanentError, UnparseableMessageError } from './errors.js';
 import { logEvent } from './events-log.js';
 import { ERROR_HEADER, QUEUE_HEADER, TARGET_HEADER, type TopologyNames } from './topology.js';
+import { consumeSpan, failSpan, traceHeaders } from '../tracing.js';
 
 export type Handler<P> = (tx: Tx, env: Envelope<P>) => Promise<void>;
 
@@ -60,8 +61,9 @@ export async function startConsumer<P>(
       return;
     }
 
-    await runWithContext({ correlationId: env.correlationId, tenantId: env.tenantId }, async () => {
+    const handle = () => consumeSpan(queue, env, raw.headers, async (span) => {
       let failed: unknown = null;
+      let outcome: 'consumed' | 'skipped_duplicate' | 'retried' | 'parked' = 'consumed';
       try {
         await withScope(db, { kind: 'system' }, async (tx) => {
           const fresh = await tx
@@ -71,6 +73,7 @@ export async function startConsumer<P>(
             .returning('message_id')
             .executeTakeFirst();
           if (!fresh) {
+            outcome = 'skipped_duplicate';
             await logEvent(tx, { env, event: 'skipped_duplicate', queue });
             return;
           }
@@ -84,10 +87,13 @@ export async function startConsumer<P>(
         // After the handler's transaction has rolled back and released its connection: a hook
         // that ran inside it and asked the pool for a second connection could wait forever.
         if (opts.onFailure) await opts.onFailure(env, failed).catch(() => undefined);
-        await reroute(env, failed);
+        failSpan(span, failed);
+        outcome = await reroute(env, failed);
       }
+      span.setAttribute('daloy.outcome', outcome);
       raw.ack();
     });
+    await runWithContext({ correlationId: env.correlationId, tenantId: env.tenantId }, handle);
   }
 
   async function bestEffortLog(env: Envelope<P>, event: 'parked' | 'retried', detail: object): Promise<void> {
@@ -98,7 +104,8 @@ export async function startConsumer<P>(
     }
   }
 
-  async function reroute(env: Envelope<P>, err: unknown): Promise<void> {
+  /** Runs inside the failed delivery's span, so the next attempt continues the same trace. */
+  async function reroute(env: Envelope<P>, err: unknown): Promise<'retried' | 'parked'> {
     const permanent = err instanceof PermanentError;
     const failure: Failure = {
       at: new Date().toISOString(),
@@ -109,15 +116,16 @@ export async function startConsumer<P>(
     const next: Envelope<P> = { ...env, failures: [...env.failures, failure] };
 
     if (permanent || env.attempt >= maxAttempts) {
-      await broker.publish(parking, next, { [QUEUE_HEADER]: queue });
+      await broker.publish(parking, next, { [QUEUE_HEADER]: queue, ...traceHeaders() });
       await bestEffortLog(next, 'parked', { error: failure.error, permanent });
-      return;
+      return 'parked';
     }
 
     const tier = names.tierQueues[env.attempt - 1] ?? names.tierQueues.at(-1)!;
     const retry: Envelope<P> = { ...next, attempt: env.attempt + 1 };
-    await broker.publish({ exchange: '', routingKey: tier }, retry, { [TARGET_HEADER]: queue });
+    await broker.publish({ exchange: '', routingKey: tier }, retry, { [TARGET_HEADER]: queue, ...traceHeaders() });
     await bestEffortLog(next, 'retried', { error: failure.error, tier });
+    return 'retried';
   }
 
   return broker.consume(queue, onMessage);

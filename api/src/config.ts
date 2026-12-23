@@ -22,6 +22,12 @@ export interface Config {
     /** Allow webhook URLs on private addresses and plain http (dev and tests only). */
     webhookAllowPrivate: boolean;
   };
+  tracing: {
+    /** TRACING_ENABLED, default false: send OpenTelemetry traces to OTEL_EXPORTER_OTLP_ENDPOINT. */
+    enabled: boolean;
+    /** TRACING_SAMPLE_RATIO, default 1: share of traces to keep. */
+    sampleRatio: number;
+  };
 }
 
 type Env = Record<string, string | undefined>;
@@ -44,6 +50,12 @@ function parseDelays(raw: string): number[] {
 function positiveInt(raw: string, name: string): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer, got "${raw}"`);
+  return n;
+}
+
+function ratio(raw: string, name: string): number {
+  const n = Number(raw);
+  if (raw.trim() === '' || !Number.isFinite(n) || n < 0 || n > 1) throw new Error(`${name} must be a number between 0 and 1, got "${raw}"`);
   return n;
 }
 
@@ -77,6 +89,10 @@ export function loadConfig(env: Env): Config {
     publicApi: {
       rateLimitPerMinute: positiveInt(env.PUBLIC_API_RATE_LIMIT ?? '120', 'PUBLIC_API_RATE_LIMIT'),
       webhookAllowPrivate: env.WEBHOOK_ALLOW_PRIVATE === 'true',
+    },
+    tracing: {
+      enabled: env.TRACING_ENABLED === 'true',
+      sampleRatio: ratio(env.TRACING_SAMPLE_RATIO ?? '1', 'TRACING_SAMPLE_RATIO'),
     },
   };
 }

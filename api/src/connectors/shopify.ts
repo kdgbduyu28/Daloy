@@ -31,6 +31,8 @@ export type ShopifyOperation = keyof typeof QUERIES;
 export async function shopifyGraphql<T>(c: Connection, operationName: ShopifyOperation, variables: Record<string, unknown>): Promise<T> {
   await sharedLimiter.take(`shopify:${c.id}`, 2, 40);
   const r = await partnerRequest<{ data?: T; errors?: unknown }>({
+    partner: 'shopify',
+    operation: operationName,
     label: `Shopify ${c.config.shopDomain} ${operationName}`,
     url: c.baseUrl,
     headers: { 'x-shopify-access-token': c.secrets.accessToken! },

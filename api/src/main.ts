@@ -28,6 +28,11 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
   const app = await buildApp({ config, db, simDb, queueDepths: () => (depths.read ? depths.read() : Promise.resolve([])) });
   const log = (msg: string, err?: unknown) => app.log.warn({ err }, msg);
 
+  // Loaded only when wanted: without it the calls in tracing.ts do nothing.
+  const tracing = config.tracing.enabled
+    ? (await import('./tracing-sdk.js')).startTracing({ sampleRatio: config.tracing.sampleRatio, commit: config.commit, log: (msg) => log(msg) })
+    : null;
+
   let names!: TopologyNames;
   const declare = () =>
     broker.setup(async (ch) => {
@@ -75,6 +80,7 @@ export async function start(config: Config): Promise<{ app: FastifyInstance; sto
         await broker.close();
         await db.destroy();
         await simDb?.destroy();
+        await tracing?.stop(); // last, so the work above is in the traces
       })();
       return stopping;
     },

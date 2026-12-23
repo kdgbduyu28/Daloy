@@ -2,7 +2,7 @@ import cookie from '@fastify/cookie';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Kysely } from 'kysely';
 import { authRoutes } from './auth/routes.js';
 import type { Config } from './config.js';
@@ -19,6 +19,8 @@ import type { DB } from './db/schema.js';
 import type { ChaosOptions } from './sim/chaos.js';
 import { registerSimulators } from './sim/index.js';
 import { publicApi } from './public-api/plugin.js';
+import { currentTraceId, endRequestSpan, startRequestSpan, withSpan } from './tracing.js';
+import type { Span } from '@opentelemetry/api';
 
 export interface AppDeps {
   config: Config;
@@ -42,6 +44,10 @@ declare module 'fastify' {
     config: Config;
     db: Kysely<DB>;
   }
+  interface FastifyRequest {
+    /** This request's trace span; null when the route is not traced. */
+    span: Span | null;
+  }
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -50,7 +56,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       level: process.env.LOG_LEVEL ?? (process.env.VITEST ? 'silent' : 'info'),
       mixin: () => {
         const ctx = currentContext();
-        return ctx ? { correlationId: ctx.correlationId } : {};
+        const traceId = currentTraceId();
+        return { ...(ctx ? { correlationId: ctx.correlationId } : {}), ...(traceId ? { traceId } : {}) };
       },
     },
     genReqId: (req) => normaliseCorrelationId(req.headers['x-correlation-id']),
@@ -62,12 +69,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.db) app.decorate('db', deps.db);
   app.decorateRequest('user', null);
   app.decorateRequest('scope', null);
+  app.decorateRequest('span', null);
 
   // Every request runs inside a context carrying its correlation id, so logs,
-  // outbox messages and audit rows created while handling it share the id.
+  // outbox messages and audit rows created while handling it share the id. Its trace span is
+  // current in the same way, so messages it queues continue the trace.
+  const inRequest = (req: Pick<FastifyRequest, 'id' | 'span'>, next: () => void) => runWithContext({ correlationId: req.id }, () => withSpan(req.span, next));
   app.addHook('onRequest', (req, reply, done) => {
     reply.header('x-correlation-id', req.id);
-    runWithContext({ correlationId: req.id }, done);
+    req.span = startRequestSpan(req.method, req.routeOptions.url, req.id);
+    inRequest(req, done);
+  });
+  // Again once the body is read: its last chunk arrives in the socket's async context, not ours.
+  app.addHook('preValidation', (req, _reply, done) => inRequest(req, done));
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.span) endRequestSpan(req.span, reply.statusCode);
   });
 
   // The published OpenAPI document covers the public /v1 API only; the dashboard's /api routes,
