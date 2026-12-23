@@ -13,7 +13,7 @@ export function Users() {
       {isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Users">
           <table className="table">
             <thead>
               <tr>

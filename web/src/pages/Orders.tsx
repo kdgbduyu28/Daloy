@@ -82,7 +82,7 @@ export function Orders() {
       {orders.isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Orders">
           <table className="table">
             <thead>
               <tr>

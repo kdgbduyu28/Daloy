@@ -75,7 +75,7 @@ export function ThroughputChart({ hours }: { hours: Hour[] }) {
                     {/* the hit target is the whole slot, bigger than the bar */}
                     <button
                       type="button"
-                      className="absolute inset-0 focus:outline-none focus-visible:bg-slate-100"
+                      className="absolute inset-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-daloy-600"
                       aria-label={`${clock(h.hour)}: ${h.received} received, ${h.shipped} shipped`}
                       onMouseEnter={() => setActive(i)}
                       onMouseLeave={() => setActive(null)}

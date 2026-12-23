@@ -80,7 +80,7 @@ export function Mappings() {
       {mappings.isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="SKU mappings">
           <table className="table">
             <thead>
               <tr>
@@ -88,7 +88,11 @@ export function Mappings() {
                 <th>Channel</th>
                 <th>Channel SKU</th>
                 <th>Warehouse SKU</th>
-                {engineer && <th />}
+                {engineer && (
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -102,6 +106,7 @@ export function Mappings() {
                     <td className="text-right">
                       <button
                         className="text-xs text-red-700 hover:underline"
+                        aria-label={`Delete ${m.channelSku}`}
                         disabled={remove.isPending}
                         onClick={() => remove.mutate({ tenantId: m.tenantId, channel: m.channel, channelSku: m.channelSku })}
                       >

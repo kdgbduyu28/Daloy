@@ -56,7 +56,7 @@ export function FieldMappingEditor({ connectionId }: { connectionId: string }) {
       <p className="muted text-xs">
         Choose which of the shop's fields fill each order field. If they are all blank on an order, Daloy uses its default. Saved changes apply to new orders.
       </p>
-      <TableWrap>
+      <TableWrap label="Field mapping">
         <table className="table">
           <thead>
             <tr>
@@ -122,7 +122,7 @@ export function FieldMappingEditor({ connectionId }: { connectionId: string }) {
             Discard changes
           </button>
         )}
-        {draft === null && save.isSuccess && <span className="text-sm text-emerald-700">Saved. New orders use it.</span>}
+        {draft === null && save.isSuccess && <span role="status" className="text-sm text-emerald-700">Saved. New orders use it.</span>}
       </div>
       <ErrorNote error={save.error ?? preview.error} />
     </div>

@@ -3,6 +3,7 @@ import { ApiError } from "../api/client";
 import type { Role } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
 import { ErrorNote } from "../components/ui";
+import { useTitle } from "../lib/title";
 
 const DEMO: { role: Role; title: string; blurb: string }[] = [
   { role: "support", title: "Support", blurb: "Watch orders, replay dead letters, discard with a reason." },
@@ -12,6 +13,7 @@ const DEMO: { role: Role; title: string; blurb: string }[] = [
 ];
 
 export function Login() {
+  useTitle("Sign in");
   const { signIn, signInDemo } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -42,7 +44,7 @@ export function Login() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-6 p-4">
+    <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center gap-6 p-4">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-semibold text-daloy-700">
           <img src="/favicon.svg" alt="" className="h-8 w-8" /> Daloy
@@ -89,6 +91,6 @@ export function Login() {
         </button>
       </form>
       <ErrorNote error={error} />
-    </div>
+    </main>
   );
 }

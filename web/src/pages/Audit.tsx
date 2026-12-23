@@ -23,7 +23,7 @@ export function Audit() {
       {isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Audit log">
           <table className="table">
             <thead>
               <tr>

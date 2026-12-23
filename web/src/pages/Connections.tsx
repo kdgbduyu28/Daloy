@@ -45,7 +45,7 @@ function CredentialsForm({ c, onDone }: { c: ConnectionRow; onDone: () => void }
         <button className="btn-primary" disabled={save.isPending || Object.keys(filled).length === 0}>
           Save credentials
         </button>
-        {save.isSuccess && <span className="text-sm text-emerald-700">Saved {save.data.updated.join(", ")}.</span>}
+        {save.isSuccess && <span role="status" className="text-sm text-emerald-700">Saved {save.data.updated.join(", ")}.</span>}
       </div>
       <ErrorNote error={save.error} />
     </form>

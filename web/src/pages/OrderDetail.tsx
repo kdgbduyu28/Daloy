@@ -54,7 +54,7 @@ export function OrderDetail() {
         )}
       </PageHeader>
       <ErrorNote error={action.error} />
-      {action.isSuccess && <p className="mb-3 text-sm text-emerald-700">Requested. The timeline updates as it happens.</p>}
+      {action.isSuccess && <p role="status" className="mb-3 text-sm text-emerald-700">Requested. The timeline updates as it happens.</p>}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="card lg:col-span-1">
@@ -123,7 +123,7 @@ export function OrderDetail() {
 
         <section className="lg:col-span-2">
           <h2 className="h2 mb-2">Timeline</h2>
-          <ol className="card relative space-y-3">
+          <ol className="card relative space-y-3" aria-label="Timeline">
             {o.timeline.map((t, i) => (
               <li key={i} className="flex gap-3 text-sm">
                 <span className="muted w-36 shrink-0 text-xs tabular-nums">{when(t.at)}</span>
@@ -138,7 +138,7 @@ export function OrderDetail() {
           {staff && o.steps.length > 0 && (
             <>
               <h2 className="h2 mb-2 mt-4">Workflow steps</h2>
-              <TableWrap>
+              <TableWrap label="Workflow steps">
                 <table className="table">
                   <thead>
                     <tr>
@@ -177,7 +177,7 @@ export function OrderDetail() {
               </button>
               {showMessages && (
                 <div className="mt-2">
-                  <TableWrap>
+                  <TableWrap label="Messages">
                     <table className="table">
                       <thead>
                         <tr>

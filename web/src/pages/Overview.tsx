@@ -58,7 +58,7 @@ export function Overview() {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <section>
           <h2 className="h2 mb-2">Connections {unhealthy.length > 0 && <Badge status={`${unhealthy.length} failing`} tone="bad" />}</h2>
-          <TableWrap>
+          <TableWrap label="Connections">
             <table className="table">
               <thead>
                 <tr>
@@ -107,7 +107,7 @@ export function Overview() {
           <div>
             <h2 className="h2 mb-2">Queues</h2>
             {data.queues ? (
-              <TableWrap>
+              <TableWrap label="Queues">
                 <table className="table">
                   <thead>
                     <tr>

@@ -101,14 +101,16 @@ export function Alerts() {
       {isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Alerts">
           <table className="table">
             <thead>
               <tr>
                 <th>When</th>
                 <th>Severity</th>
                 <th>What</th>
-                <th />
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

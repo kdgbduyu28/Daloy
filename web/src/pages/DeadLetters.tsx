@@ -84,7 +84,7 @@ export function DeadLetters() {
       {isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Dead letters">
           <table className="table">
             <thead>
               <tr>
