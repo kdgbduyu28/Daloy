@@ -63,6 +63,12 @@ export interface WorkflowDef<C> {
   onState(x: Exec<C>, state: RunState): Promise<void>;
   /** The subject was cancelled after the run completed. */
   onCancelAfterCompletion?(x: Exec<C>): Promise<void>;
+  /**
+   * A worker's answer that came after the run gave up on it (cancelled, held or failed): a slow
+   * retry, or a replayed dead letter. Save what it says was done, and return the commands that undo
+   * it if the run is already cancelled. Null: nothing new.
+   */
+  onLateAnswer?(x: Exec<C>, type: EventType, payload: Payload): Promise<Command[] | null>;
 }
 
 export interface EngineDeps {
@@ -211,6 +217,36 @@ class Run<C extends EngineState> {
     }
   }
 
+  neededCompensations(): string[] {
+    return this.def.compensations.filter((c) => c.needed(this.ctx)).map((c) => c.name);
+  }
+
+  /**
+   * A forward answer that came during compensation can be news of work the queue was built without
+   * (a slow wms.accepted): undo that too.
+   */
+  queueNews(before: string[]) {
+    if (!this.ctx.$comp) return;
+    const added = this.neededCompensations().filter((n) => !before.includes(n) && !this.row.comp_queue.includes(n));
+    if (added.length) this.set({ comp_queue: [...this.row.comp_queue, ...added] });
+  }
+
+  /** The run is not waiting for anything, so commands sent here have no deadline. */
+  async lateAnswer(type: EventType, p: Payload): Promise<'applied' | 'ignored'> {
+    const needed = this.neededCompensations();
+    const commands = await this.def.onLateAnswer?.(this.x, type, p);
+    if (!commands) return 'ignored';
+    this.queueNews(needed);
+    for (const cmd of commands) {
+      await enqueue(
+        this.x.tx,
+        { exchange: this.deps.names.commands, routingKey: cmd.type },
+        newEnvelope(cmd.type, { ...cmd.payload, runId: this.row.id, kind: 'compensation' }, { correlationId: this.row.subject_id, tenantId: this.row.tenant_id }),
+      );
+    }
+    return 'applied';
+  }
+
   inFlight(): boolean {
     return this.row.waiting && !!this.step()?.command;
   }
@@ -225,7 +261,7 @@ class Run<C extends EngineState> {
     const current = this.step();
     if (current && this.row.current_step) await this.finishRow(current.name, 'forward', 'failed', 'cancelled');
     this.ctx.$comp = true;
-    this.set({ comp_queue: this.def.compensations.filter((c) => c.needed(this.ctx)).map((c) => c.name), waiting: false, deadline_at: null, step_attempt: 1 });
+    this.set({ comp_queue: this.neededCompensations(), waiting: false, deadline_at: null, step_attempt: 1 });
     await this.driveCompensation();
   }
 
@@ -329,6 +365,7 @@ async function dispatch<C extends EngineState>(run: Run<C>, type: EventType, p: 
     return 'applied';
   }
 
+  if (state === 'cancelled') return run.lateAnswer(type, p);
   if (TERMINAL.includes(state)) return 'ignored';
 
   if (type === 'workflow.advance') {
@@ -378,7 +415,7 @@ async function dispatch<C extends EngineState>(run: Run<C>, type: EventType, p: 
     return 'applied';
   }
 
-  if (state === 'held' || state === 'failed') return 'ignored';
+  if (state === 'held' || state === 'failed') return run.lateAnswer(type, p);
   if (run.def.isStale?.(run.ctx, p)) return 'ignored';
 
   // A compensation's answer.
@@ -407,6 +444,7 @@ async function dispatch<C extends EngineState>(run: Run<C>, type: EventType, p: 
   const step = run.step();
   const handler = step?.on?.[type];
   if (step && handler && (run.row.waiting || run.ctx.$comp)) {
+    const needed = run.neededCompensations();
     const r = await handler(run.x, p);
     if (r.kind === 'ignore') return 'ignored';
     if (state === 'cancelling') {
@@ -414,6 +452,7 @@ async function dispatch<C extends EngineState>(run: Run<C>, type: EventType, p: 
       await run.finishRow(step.name, 'forward', r.kind === 'done' ? 'done' : 'held', r.kind === 'hold' ? r.reason : undefined);
       if (run.ctx.$comp) {
         run.set({ current_step: next });
+        run.queueNews(needed);
       } else {
         run.set({ current_step: next, step_attempt: 1, waiting: false, deadline_at: null });
         await run.beginCompensation();

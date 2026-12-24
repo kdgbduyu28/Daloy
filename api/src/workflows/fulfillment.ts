@@ -163,6 +163,26 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
           if (m) l.warehouseSku = m.warehouse_sku;
           else unmapped.push(l.channelSku);
         }
+  async onLateAnswer(x, type, p) {
+    const c = x.ctx;
+    const s = c.shipments.find((sh) => sh.n === p.shipment);
+    if (!s) return null;
+    const cancelled = x.run.state === 'cancelled';
+    if (type === 'wms.accepted' && !s.wmsOrderId) {
+      s.wmsOrderId = ev<'wms.accepted'>(p).wmsOrderId;
+      if (!cancelled) return [];
+      await x.note('compensated', 'The warehouse accepted the order after it was cancelled: cancelling it there too');
+      return [{ type: 'wms.cancel', payload: { shipment: s.n, wmsOrderId: s.wmsOrderId } }];
+    }
+    if (type === 'carrier.labelled' && !s.label) {
+      s.label = ev<'carrier.labelled'>(p);
+      if (!cancelled) return [];
+      await x.note('compensated', 'A label was bought after the order was cancelled: voiding it');
+      return [{ type: 'carrier.void', payload: { shipment: s.n, trackingNumber: s.label.trackingNumber } }];
+    }
+    return null;
+  },
+
         if (unmapped.length) {
           await x.note('hold', `No warehouse SKU for ${unmapped.join(', ')}`, { unmapped });
           return hold('unmapped_sku');
@@ -211,7 +231,8 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
       on: {
         'wms.accepted': async (x, p) => {
           current(x.ctx).wmsOrderId = ev<'wms.accepted'>(p).wmsOrderId;
-          await setOrder(x, { status: statusFor('running', x.ctx) });
+          // Also applied while cancelling, when the status must not go back to processing.
+          await setOrder(x, { status: statusFor(x.run.state, x.ctx) });
           await x.note('wms_accepted', `Warehouse accepted shipment ${current(x.ctx).n}`);
           return done();
         },
@@ -353,6 +374,12 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
         },
       },
     },
+          if (c.returnExpected) {
+            // The cancellation was too late for this parcel, but not for the units still to come.
+            const units = await release(x.tx, c.tenantId, c.orderId);
+            await x.note('compensated', `Released ${units} backordered unit(s): the order was cancelled`);
+            return done(null);
+          }
     {
       name: 'void_label',
       needed: (c) => !!c.shipments.at(-1)?.label && !c.shipments.at(-1)?.shippedAt,
@@ -379,7 +406,8 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
     },
     {
       name: 'notify_channel',
-      needed: (c) => c.cancel?.source !== 'channel',
+      // Whoever cancelled in the channel already knows; so does a brand cancelling its own API order.
+      needed: (c) => c.cancel?.source !== 'channel' && !(c.cancel?.source === 'api' && c.channel === 'api'),
       command: (x) => ({
         type: 'channel.cancel',
         payload: { channel: x.ctx.channel, channelOrderId: x.ctx.channelOrderId, reason: x.ctx.cancel?.reason ?? 'cancelled by Pantalan' },
