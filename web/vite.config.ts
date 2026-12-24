@@ -8,7 +8,8 @@ export default defineConfig({
     // The API's default WEB_ORIGIN is http://localhost:5190.
     port: 5190,
     // Same origin in dev too: Vite forwards /api (and /hooks for the simulators) to the API.
-    proxy: { "/api": { target: process.env.DALOY_API_URL ?? "http://localhost:8030", xfwd: true } },
+    // The slash matters: a bare "/api" would also swallow the /api-keys page.
+    proxy: { "^/api/": { target: process.env.DALOY_API_URL ?? "http://localhost:8030", xfwd: true } },
   },
   test: {
     environment: "jsdom",
