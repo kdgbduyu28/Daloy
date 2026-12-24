@@ -46,6 +46,7 @@ export function toShipmentView(s: Selectable<SimShipmentsTable>, publicBaseUrl: 
     service: s.service,
     status: s.status,
     amountMinor: s.amount_minor,
+    codAmountMinor: s.cod_amount_minor,
     currency: 'PHP',
     labelUrl: `${publicBaseUrl}/sim/bilis/v1/labels/${s.tracking_number}`,
     events: s.events,
@@ -57,7 +58,15 @@ const after = (now: Date, minutes: number, speed: number) => new Date(now.getTim
 
 export async function createShipment(
   db: Kysely<DB>,
-  input: { clientCode: string; service: Service; parcel: Parcel; shipTo: { postalCode: string } & Record<string, unknown>; reference: string },
+  input: {
+    clientCode: string;
+    service: Service;
+    parcel: Parcel;
+    shipTo: { postalCode: string } & Record<string, unknown>;
+    reference: string;
+    codAmountMinor?: number;
+    deliveryNotes?: string;
+  },
   now: Date,
   speed: number,
 ): Promise<{ shipment: Selectable<SimShipmentsTable>; created: boolean }> {
@@ -72,6 +81,8 @@ export async function createShipment(
       parcel: JSON.stringify(input.parcel),
       ship_to: JSON.stringify(input.shipTo),
       amount_minor: rate.amountMinor,
+      cod_amount_minor: input.codAmountMinor ?? null,
+      delivery_notes: input.deliveryNotes ?? null,
       status: 'label_created',
       events: JSON.stringify([{ status: 'label_created', at: now.toISOString() }]),
       next_step_at: after(now, STEP_MINUTES.label_created!, speed),

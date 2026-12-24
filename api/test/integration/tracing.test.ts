@@ -51,6 +51,7 @@ test('one trace follows an order from the HTTP request through the outbox and Ra
         shipTo: { name: 'Maria Santos', line1: '5 Katipunan Ave.', city: 'Quezon City', province: 'Metro Manila', postalCode: '1108', country: 'PH' },
         lines: [{ sku: 'KAPE-0001', qty: 1, unitPriceMinor: 40000 }],
         currency: 'PHP',
+        deliveryNotes: 'Blue gate, ring twice',
       }),
     });
     expect(res.status).toBe(201);
@@ -68,7 +69,7 @@ test('one trace follows an order from the HTTP request through the outbox and Ra
     }
 
     const everything = JSON.stringify(rec.spans().map((s) => [s.name, s.attributes, s.events, s.status]));
-    expect(everything).not.toMatch(/Maria|maria@|Katipunan|B2B-SECRET-REF|KAPE-0001/);
+    expect(everything).not.toMatch(/Maria|maria@|Katipunan|Blue gate|B2B-SECRET-REF|KAPE-0001/);
     expect(everything).not.toContain(ids.apiKeys['kape-tayo']);
   } finally {
     await server.stop();

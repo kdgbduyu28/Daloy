@@ -94,3 +94,12 @@ test('a label waiting for its warehouse order is checked again a minute later, n
   const s = await db.selectFrom('sim.shipments').select('next_step_at').where('tracking_number', '=', tn).executeTakeFirstOrThrow();
   expect(s.next_step_at!.getTime()).toBe(now.getTime() + 60_000);
 });
+
+test('cash on delivery is on the shipment and the label; the delivery notes are not on the public label', async () => {
+  const s = (await post('/shipments', { clientCode: 'KAPE', service: 'STANDARD', parcel, shipTo: shipTo('1100'), reference: 'cod-1', codAmountMinor: 123450, deliveryNotes: 'Blue gate' })).json();
+  expect(s.codAmountMinor).toBe(123450);
+  const label = await app.inject({ url: `/sim/bilis/v1/labels/${s.trackingNumber}` });
+  expect(label.body).toContain('COD PHP 1234.50');
+  expect(label.body).not.toContain('Blue gate');
+  expect((await buy()).json().codAmountMinor).toBeNull();
+});

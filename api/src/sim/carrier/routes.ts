@@ -59,7 +59,15 @@ export const carrierRoutes: FastifyPluginAsyncTypebox<SimPluginOptions> = async 
       preHandler: auth,
       schema: {
         hide: true,
-        body: Type.Object({ clientCode: ClientCode, service: Service, parcel: Parcel, shipTo: ShipTo, reference: Type.String({ minLength: 1, maxLength: 100 }) }),
+        body: Type.Object({
+          clientCode: ClientCode,
+          service: Service,
+          parcel: Parcel,
+          shipTo: ShipTo,
+          reference: Type.String({ minLength: 1, maxLength: 100 }),
+          codAmountMinor: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000_000_000 })),
+          deliveryNotes: Type.Optional(Type.String({ maxLength: 500 })),
+        }),
       },
     },
     async (req, reply) => {
@@ -81,12 +89,13 @@ export const carrierRoutes: FastifyPluginAsyncTypebox<SimPluginOptions> = async 
     return { trackingNumber: req.params.tn, status: 'voided' };
   });
 
-  // Labels are not secret: anyone with the URL can print one, as with most couriers.
+  // Labels are not secret: anyone with the URL can print one, as with most couriers. So the
+  // delivery notes are not on them.
   app.get('/labels/:tn', { schema: { hide: true, params: Tn } }, async (req, reply) => {
     const s = await db.selectFrom('sim.shipments').selectAll().where('tracking_number', '=', req.params.tn).executeTakeFirst();
     if (!s) return reply.code(404).send({ error: 'not_found' });
     return reply
       .type('text/plain; charset=utf-8')
-      .send(`BILIS EXPRESS  ${s.service}\n${s.tracking_number}\nREF ${s.reference}\nTO ${(s.ship_to as { city?: string }).city ?? ''} ${(s.ship_to as { postalCode?: string }).postalCode ?? ''}\n(simulated label)\n`);
+      .send(`BILIS EXPRESS  ${s.service}\n${s.tracking_number}\nREF ${s.reference}\n${s.cod_amount_minor === null ? '' : `COD PHP ${(s.cod_amount_minor / 100).toFixed(2)}\n`}TO ${(s.ship_to as { city?: string }).city ?? ''} ${(s.ship_to as { postalCode?: string }).postalCode ?? ''}\n(simulated label)\n`);
   });
 };

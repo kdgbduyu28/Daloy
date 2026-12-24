@@ -8,7 +8,7 @@ import { newEnvelope } from '../messaging/envelope.js';
 import { enqueue } from '../messaging/outbox.js';
 import { topologyNames } from '../messaging/topology.js';
 import { eventRoutingKey } from '../workflows/contract.js';
-import { CLIENT_TIMELINE } from './client-view.js';
+import { CLIENT_TIMELINE, paymentFields } from './client-view.js';
 
 const Status = Type.Union(
   ['received', 'on_hold', 'processing', 'partially_shipped', 'shipped', 'cancelling', 'cancelled', 'return_expected', 'needs_attention'].map((s) =>
@@ -99,6 +99,7 @@ export const orderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       shipTo: o.ship_to,
       lines: o.lines,
       totalMinor: o.total_minor,
+      ...paymentFields(o),
       placedAt: o.placed_at,
       receivedAt: o.received_at,
       // Internal targets: the client portal does not show them.

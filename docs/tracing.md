@@ -44,5 +44,5 @@ for it finds all of an order's traces. The first HTTP request has its own correl
 ## What is never recorded
 
 Spans hold ids, message types, route patterns, partner names, status codes and error class names.
-They never hold payloads, names, addresses, SKUs, order references, URLs, credentials or error
+They never hold payloads, names, addresses, delivery notes, SKUs, order references, URLs, credentials or error
 messages (which can quote a partner's answer). Tests check this; keep it so when adding attributes.

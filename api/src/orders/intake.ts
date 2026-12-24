@@ -5,7 +5,7 @@ import { newEnvelope } from '../messaging/envelope.js';
 import type { TopologyNames } from '../messaging/topology.js';
 import { eventRoutingKey } from '../workflows/contract.js';
 import { newFulfillmentContext } from '../workflows/fulfillment.js';
-import type { CanonicalOrder } from './canonical.js';
+import { orderTotalMinor, type CanonicalOrder } from './canonical.js';
 import { addTimeline } from './timeline.js';
 import { publishEvent } from '../events/publish.js';
 
@@ -43,7 +43,13 @@ export async function receiveOrder(
       ship_to: JSON.stringify(order.shipTo),
       lines: JSON.stringify(order.lines),
       currency: order.currency,
-      total_minor: order.lines.reduce((s, l) => s + l.qty * l.unitPriceMinor, 0),
+      total_minor: orderTotalMinor(order),
+      shipping_fee_minor: order.shippingFeeMinor ?? null,
+      other_fees_minor: order.otherFeesMinor ?? null,
+      discount_minor: order.discountMinor ?? null,
+      payment_method: order.paymentMethod ?? null,
+      cod_amount_minor: order.codAmountMinor ?? null,
+      delivery_notes: order.deliveryNotes ?? null,
       placed_at: order.placedAt,
       ship_by: sql<Date>`now() + (select ship_within_hours from tenants where id = ${tenantId}) * interval '1 hour'`,
       ...(opts.cancelled ? { status: 'cancelled' as const } : {}),

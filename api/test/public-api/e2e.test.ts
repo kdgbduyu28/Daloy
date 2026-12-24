@@ -44,6 +44,10 @@ test('a brand subscribes, posts an order through /v1 and receives signed order.r
       shipTo: { name: 'Cafe Uno', line1: '5 Katipunan Ave.', city: 'Quezon City', province: 'Metro Manila', postalCode: '1108', country: 'PH' },
       lines: [{ sku: 'KAPE-0001', qty: 2, unitPriceMinor: 40000 }],
       currency: 'PHP',
+      shippingFeeMinor: 15000,
+      paymentMethod: 'cod',
+      codAmountMinor: 95000,
+      deliveryNotes: 'Blue gate, ring twice',
     },
   });
   expect(created.statusCode).toBe(201);
@@ -61,5 +65,9 @@ test('a brand subscribes, posts an order through /v1 and receives signed order.r
 
   const order = await live.app.inject({ method: 'GET', url: `/v1/orders/${orderId}`, headers: headers() });
   expect(order.json().status).toBe('shipped');
-  expect(order.json().shipments[0]?.trackingNumber).toEqual(expect.any(String));
+  expect(order.json().shipments[0]).toMatchObject({ carrier: 'bilis', trackingNumber: expect.any(String) });
+
+  // The courier was told what to collect, and reads the note.
+  const parcel = await db.selectFrom('sim.shipments').selectAll().executeTakeFirstOrThrow();
+  expect(parcel).toMatchObject({ cod_amount_minor: 95000, delivery_notes: 'Blue gate, ring twice' });
 });

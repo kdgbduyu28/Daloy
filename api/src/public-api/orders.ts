@@ -1,4 +1,4 @@
-import { Type } from '@sinclair/typebox';
+import { Type, type Static } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { sql } from 'kysely';
 import { withScope } from '../db/scope.js';
@@ -7,7 +7,7 @@ import { ApiError, apiCaller, SECURITY } from './common.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import { withIdempotency } from './idempotency.js';
 import { audit } from '../audit.js';
-import { CanonicalOrderSchema, type CanonicalOrder } from '../orders/canonical.js';
+import { CanonicalOrderSchema, orderTotalMinor, type CanonicalOrder } from '../orders/canonical.js';
 import { receiveOrder } from '../orders/intake.js';
 import { topologyNames } from '../messaging/topology.js';
 
@@ -30,7 +30,14 @@ export const OrderSchema = Type.Composite([
   Type.Object({
     lines: Type.Array(Type.Object({ sku: Type.String(), title: Type.Optional(Type.String()), qty: Type.Integer(), unitPriceMinor: Type.Integer() })),
     shipTo: Type.Record(Type.String(), Type.Unknown()),
-    shipments: Type.Array(Type.Object({ shipment: Type.Integer(), trackingNumber: Type.String(), status: Type.String(), events: Type.Array(Type.Unknown()) })),
+    // Only on orders created with them.
+    shippingFeeMinor: Type.Optional(Type.Integer()),
+    otherFeesMinor: Type.Optional(Type.Integer()),
+    discountMinor: Type.Optional(Type.Integer()),
+    paymentMethod: Type.Optional(Type.String()),
+    codAmountMinor: Type.Optional(Type.Integer()),
+    deliveryNotes: Type.Optional(Type.String()),
+    shipments: Type.Array(Type.Object({ shipment: Type.Integer(), carrier: Type.String(), trackingNumber: Type.String(), status: Type.String(), events: Type.Array(Type.Unknown()) })),
     timeline: Type.Array(Type.Object({ at: Type.String({ format: 'date-time' }), kind: Type.String(), message: Type.String() })),
   }),
 ]);
@@ -56,10 +63,28 @@ export const CreateOrderBody = Type.Object(
       { minItems: 1, maxItems: 100 },
     ),
     currency: Type.Literal('PHP'),
+    shippingFeeMinor: Canon.shippingFeeMinor,
+    otherFeesMinor: Canon.otherFeesMinor,
+    discountMinor: Canon.discountMinor,
+    paymentMethod: Canon.paymentMethod,
+    codAmountMinor: Canon.codAmountMinor,
+    deliveryNotes: Canon.deliveryNotes,
     placedAt: Type.Optional(Type.String({ format: 'date-time' })),
   },
   { additionalProperties: false },
 );
+
+/** The rules between the money fields, which the schema cannot say. */
+function checkMoney(b: Static<typeof CreateOrderBody>) {
+  const total = orderTotalMinor(b);
+  if (total < 0) throw new ApiError(422, 'invalid_discount', 'discountMinor is more than the lines, shipping and fees together.');
+  if (b.paymentMethod !== 'cod') {
+    if (b.codAmountMinor !== undefined) throw new ApiError(422, 'invalid_cod_amount', 'codAmountMinor needs paymentMethod "cod".');
+    return;
+  }
+  if (b.codAmountMinor === undefined) throw new ApiError(422, 'invalid_cod_amount', 'paymentMethod "cod" needs codAmountMinor.');
+  if (b.codAmountMinor > total) throw new ApiError(422, 'invalid_cod_amount', `codAmountMinor is more than the order total (${total}).`);
+}
 
 export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const db = app.db;
@@ -85,6 +110,7 @@ export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       // runs as system with every row tied to the key's tenant explicitly.
       const r = await withScope(db, { kind: 'system' }, (tx) =>
         withIdempotency(tx, { tenantId, key: req.headers['idempotency-key'] as string, method: 'POST', path: '/v1/orders', body: b }, async () => {
+          checkMoney(b);
           const skus = [...new Set(b.lines.map((l) => l.sku))];
           const known = await tx.selectFrom('inventory_levels').select('warehouse_sku').where('tenant_id', '=', tenantId).where('warehouse_sku', 'in', skus).execute();
           const unknown = skus.filter((s) => !known.some((k) => k.warehouse_sku === s));
@@ -98,6 +124,12 @@ export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
             lines: b.lines.map((l) => ({ channelSku: l.sku, qty: l.qty, unitPriceMinor: l.unitPriceMinor, ...(l.title ? { title: l.title } : {}) })),
             currency: 'PHP',
             placedAt: b.placedAt ?? new Date().toISOString(),
+            ...(b.shippingFeeMinor === undefined ? {} : { shippingFeeMinor: b.shippingFeeMinor }),
+            ...(b.otherFeesMinor === undefined ? {} : { otherFeesMinor: b.otherFeesMinor }),
+            ...(b.discountMinor === undefined ? {} : { discountMinor: b.discountMinor }),
+            ...(b.paymentMethod === undefined ? {} : { paymentMethod: b.paymentMethod }),
+            ...(b.codAmountMinor === undefined ? {} : { codAmountMinor: b.codAmountMinor }),
+            ...(b.deliveryNotes?.trim() ? { deliveryNotes: b.deliveryNotes.trim() } : {}),
           };
           const got = await receiveOrder(tx, names, tenantId, order);
           if (!got.created) {
