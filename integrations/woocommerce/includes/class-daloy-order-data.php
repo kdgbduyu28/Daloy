@@ -12,15 +12,19 @@ defined( 'ABSPATH' ) || exit;
  */
 class Daloy_Order_Data {
 
-	const ID           = '_daloy_order_id';
-	const REFERENCE    = '_daloy_reference';
-	const STATE        = '_daloy_state';
-	const STATUS       = '_daloy_status';
-	const STATUS_AT    = '_daloy_status_at';
-	const ATTEMPTS     = '_daloy_attempts';
-	const NEXT_ATTEMPT = '_daloy_next_attempt';
-	const LAST_ERROR   = '_daloy_last_error';
-	const SHIPMENTS    = '_daloy_shipments';
+	const ID              = '_daloy_order_id';
+	const REFERENCE       = '_daloy_reference';
+	const STATE           = '_daloy_state';
+	const STATUS          = '_daloy_status';
+	const STATUS_AT       = '_daloy_status_at';
+	const ATTEMPTS        = '_daloy_attempts';
+	const NEXT_ATTEMPT    = '_daloy_next_attempt';
+	const LAST_ERROR      = '_daloy_last_error';
+	const SHIPMENTS       = '_daloy_shipments';
+	const CANCEL_ATTEMPTS = '_daloy_cancel_attempts';
+
+	/** Cancelling in Daloy: "queued", "requested", "too_late" or "failed". */
+	const CANCEL = '_daloy_cancel';
 
 	/**
 	 * Load an order (never a refund).
@@ -55,6 +59,23 @@ class Daloy_Order_Data {
 			}
 		}
 		return 0;
+	}
+
+	/**
+	 * Whether an order Daloy has under the same number is this order.
+	 *
+	 * Another shop of the same brand can use the same number, so the order time must match too.
+	 *
+	 * @param WC_Order $order Order.
+	 * @param array    $body  Order as the API returns it.
+	 * @return bool
+	 */
+	public static function is_same_order( WC_Order $order, array $body ) {
+		$created = $order->get_date_created();
+		return $created
+			&& isset( $body['placedAt'], $body['channel'] )
+			&& 'api' === $body['channel']
+			&& strtotime( (string) $body['placedAt'] ) === $created->getTimestamp();
 	}
 
 	/**

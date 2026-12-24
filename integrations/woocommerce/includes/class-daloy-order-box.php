@@ -8,7 +8,7 @@
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Shows where an order is in Daloy, with a resend button.
+ * Shows where an order is in Daloy, with a button to send, cancel or refresh it.
  */
 class Daloy_Order_Box {
 
@@ -23,12 +23,21 @@ class Daloy_Order_Box {
 	private $sender;
 
 	/**
+	 * Canceller.
+	 *
+	 * @var Daloy_Order_Canceller
+	 */
+	private $canceller;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param Daloy_Order_Sender $sender Sender.
+	 * @param Daloy_Order_Sender    $sender    Sender.
+	 * @param Daloy_Order_Canceller $canceller Canceller.
 	 */
-	public function __construct( Daloy_Order_Sender $sender ) {
-		$this->sender = $sender;
+	public function __construct( Daloy_Order_Sender $sender, Daloy_Order_Canceller $canceller ) {
+		$this->sender    = $sender;
+		$this->canceller = $canceller;
 	}
 
 	/**
@@ -65,7 +74,14 @@ class Daloy_Order_Box {
 		$status   = (string) $order->get_meta( Daloy_Order_Data::STATUS );
 		$error    = (string) $order->get_meta( Daloy_Order_Data::LAST_ERROR );
 		$next     = (int) $order->get_meta( Daloy_Order_Data::NEXT_ATTEMPT );
-		$link     = wp_nonce_url(
+		if ( Daloy_Order_Canceller::gave_up( $order ) ) {
+			$button = __( 'Try to cancel again', 'daloy-for-woocommerce' );
+		} elseif ( '' === $daloy_id ) {
+			$button = __( 'Resend to Daloy', 'daloy-for-woocommerce' );
+		} else {
+			$button = __( 'Refresh from Daloy', 'daloy-for-woocommerce' );
+		}
+		$link = wp_nonce_url(
 			add_query_arg(
 				array(
 					'action'   => self::RESEND,
@@ -101,7 +117,7 @@ class Daloy_Order_Box {
 				?>
 			</p>
 		<?php endif; ?>
-		<p><a class="button" href="<?php echo esc_url( $link ); ?>"><?php echo esc_html( '' === $daloy_id ? __( 'Resend to Daloy', 'daloy-for-woocommerce' ) : __( 'Refresh from Daloy', 'daloy-for-woocommerce' ) ); ?></a></p>
+		<p><a class="button" href="<?php echo esc_url( $link ); ?>"><?php echo esc_html( $button ); ?></a></p>
 		<?php
 	}
 
@@ -120,7 +136,11 @@ class Daloy_Order_Box {
 		if ( ! $order ) {
 			wp_die( esc_html__( 'Order not found.', 'daloy-for-woocommerce' ), '', array( 'response' => 404 ) );
 		}
-		$this->sender->resend( $order );
+		if ( Daloy_Order_Canceller::gave_up( $order ) ) {
+			$this->canceller->enqueue( $order );
+		} else {
+			$this->sender->resend( $order );
+		}
 		wp_safe_redirect( $order->get_edit_order_url() );
 		exit;
 	}

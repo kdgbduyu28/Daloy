@@ -114,4 +114,12 @@ final class WebhookControllerTest extends DaloyTestCase {
 	public function test_a_malformed_event_is_refused() {
 		$this->assertSame( 400, $this->controller->handle( new WP_REST_Request( '{"id":"x"}', array() ) )->status );
 	}
+
+	public function test_a_parcel_that_ships_after_a_cancel_request_says_so() {
+		$order = $this->sent_order();
+		$order->update_meta_data( Daloy_Order_Data::CANCEL, 'requested' );
+		$this->controller->handle( $this->request( 1, 'order.shipped', array( 'shipment' => 1, 'trackingNumber' => 'BLS-1', 'carrier' => 'bilis', 'partial' => false ) ) );
+		$this->assertStringContainsString( 'too late', $order->notes[0] );
+		$this->assertSame( 'too_late', $order->get_meta( Daloy_Order_Data::CANCEL ) );
+	}
 }

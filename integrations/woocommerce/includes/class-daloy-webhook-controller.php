@@ -214,6 +214,10 @@ class Daloy_Webhook_Controller {
 				'' === $parcel['carrier'] ? __( 'an unknown carrier', 'daloy-for-woocommerce' ) : $parcel['carrier'],
 				'' === $tracking ? __( 'none', 'daloy-for-woocommerce' ) : $tracking
 			);
+			if ( 'requested' === $order->get_meta( Daloy_Order_Data::CANCEL ) ) {
+				$order->update_meta_data( Daloy_Order_Data::CANCEL, 'too_late' );
+				$note .= ' ' . __( 'The cancellation came too late. Arrange a return with the warehouse.', 'daloy-for-woocommerce' );
+			}
 		} elseif ( strcmp( $at, isset( $parcel['status_at'] ) ? $parcel['status_at'] : '' ) >= 0 ) {
 			$parcel['status']    = sanitize_key( $text( 'status' ) );
 			$parcel['status_at'] = $at;

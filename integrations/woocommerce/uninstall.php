@@ -23,6 +23,7 @@ function daloy_wc_uninstall_site() {
 	}
 	if ( function_exists( 'as_unschedule_all_actions' ) ) {
 		as_unschedule_all_actions( 'daloy_send_order' );
+		as_unschedule_all_actions( 'daloy_cancel_order' );
 	}
 
 	// phpcs:disable WordPress.DB.DirectDatabaseQuery -- One-time removal of the plugin's own data.

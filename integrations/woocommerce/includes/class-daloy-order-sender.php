@@ -57,8 +57,8 @@ class Daloy_Order_Sender {
 	public function on_status_changed( $order_id, $from, $to ) {
 		$order_id = (int) $order_id;
 		$sends    = in_array( $to, $this->settings->statuses(), true );
-		$stops    = in_array( $to, array( 'cancelled', 'refunded' ), true );
-		if ( ! $sends && ! $stops ) {
+		$refunded = 'refunded' === $to;
+		if ( ! $sends && ! $refunded ) {
 			return;
 		}
 		$order = Daloy_Order_Data::load( $order_id );
@@ -66,9 +66,10 @@ class Daloy_Order_Sender {
 			return;
 		}
 		$sent = '' !== (string) $order->get_meta( Daloy_Order_Data::ID );
-		if ( $stops ) {
-			if ( $sent && 'cancelled' !== $order->get_meta( Daloy_Order_Data::STATUS ) ) {
-				$order->add_order_note( __( 'Daloy still has this order: its API cannot cancel orders. Ask the warehouse to cancel it.', 'daloy-for-woocommerce' ) );
+		if ( $refunded ) {
+			// A refund does not say whether the parcel should still go, so the shop decides.
+			if ( $sent && ! in_array( $order->get_meta( Daloy_Order_Data::STATUS ), array( 'cancelling', 'cancelled', 'shipped', 'return_expected' ), true ) ) {
+				$order->add_order_note( __( 'Daloy still has this order. If it should not ship, change its status to Cancelled.', 'daloy-for-woocommerce' ) );
 			}
 			return;
 		}
@@ -194,11 +195,7 @@ class Daloy_Order_Sender {
 			return;
 		}
 		$body = $found['body'];
-		// Another shop of the same brand can use the same number, so the order time must match too.
-		$same = isset( $payload['placedAt'], $body['placedAt'], $body['channel'] )
-			&& 'api' === $body['channel']
-			&& strtotime( $payload['placedAt'] ) === strtotime( (string) $body['placedAt'] );
-		if ( ! $same ) {
+		if ( ! Daloy_Order_Data::is_same_order( $order, $body ) ) {
 			$conflict['message'] = __( 'Daloy already has a different order with this order number.', 'daloy-for-woocommerce' );
 			$this->fail( $order, $conflict );
 			return;

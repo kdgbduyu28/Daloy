@@ -3,7 +3,7 @@
  * Plugin Name:          Daloy for WooCommerce
  * Plugin URI:           https://github.com/kdgbduyu28/Daloy
  * Description:          Sends WooCommerce orders to Daloy for fulfilment and brings tracking back.
- * Version:              1.0.0
+ * Version:              1.1.0
  * Requires at least:    6.5
  * Requires PHP:         7.4
  * Requires Plugins:     woocommerce
@@ -18,7 +18,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'DALOY_WC_VERSION', '1.0.0' );
+define( 'DALOY_WC_VERSION', '1.1.0' );
 define( 'DALOY_WC_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/class-daloy-settings.php';
@@ -26,6 +26,7 @@ require_once __DIR__ . '/includes/class-daloy-api-client.php';
 require_once __DIR__ . '/includes/class-daloy-order-data.php';
 require_once __DIR__ . '/includes/class-daloy-order-payload.php';
 require_once __DIR__ . '/includes/class-daloy-order-sender.php';
+require_once __DIR__ . '/includes/class-daloy-order-canceller.php';
 require_once __DIR__ . '/includes/class-daloy-event-log.php';
 require_once __DIR__ . '/includes/class-daloy-webhook-controller.php';
 require_once __DIR__ . '/includes/class-daloy-admin-settings.php';

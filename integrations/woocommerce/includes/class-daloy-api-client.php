@@ -55,13 +55,34 @@ class Daloy_Api_Client {
 	}
 
 	/**
-	 * Check the URL and key with the smallest read the API offers.
+	 * Find orders sent through the API by their reference.
+	 *
+	 * @param string $reference Order reference.
+	 * @return array
+	 */
+	public function find_orders( $reference ) {
+		return $this->request( 'GET', '/v1/orders?channel=api&limit=10&reference=' . rawurlencode( $reference ) );
+	}
+
+	/**
+	 * Cancel an order.
+	 *
+	 * @param string $id              Daloy order id.
+	 * @param string $idempotency_key Key that stays the same for the same order.
+	 * @return array
+	 */
+	public function cancel_order( $id, $idempotency_key ) {
+		return $this->request( 'POST', '/v1/orders/' . rawurlencode( $id ) . '/cancel', array( 'reason' => 'Cancelled in WooCommerce' ), $idempotency_key );
+	}
+
+	/**
+	 * Check the URL and key, and read which brand the key belongs to.
 	 *
 	 * @return array
 	 */
 	public function test() {
-		$result = $this->request( 'GET', '/v1/orders?limit=1' );
-		if ( $result['ok'] && ! isset( $result['body']['data'] ) ) {
+		$result = $this->request( 'GET', '/v1/me' );
+		if ( $result['ok'] && ( ! isset( $result['body']['brand']['name'] ) || ! is_string( $result['body']['brand']['name'] ) ) ) {
 			return $this->failure( 0, 'invalid_response', __( 'The server answered, but not like Daloy.', 'daloy-for-woocommerce' ), true );
 		}
 		return $result;

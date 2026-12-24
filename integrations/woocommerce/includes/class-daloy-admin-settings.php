@@ -94,7 +94,8 @@ class Daloy_Admin_Settings {
 
 		$result = $this->client->test();
 		if ( $result['ok'] ) {
-			$this->finish( 'success', __( 'Connected: Daloy accepted the API key.', 'daloy-for-woocommerce' ) );
+			/* translators: %s: brand name in Daloy. */
+			$this->finish( 'success', sprintf( __( 'Connected. This API key belongs to %s.', 'daloy-for-woocommerce' ), sanitize_text_field( $result['body']['brand']['name'] ) ) );
 		}
 		if ( 401 === $result['status'] ) {
 			$this->finish( 'error', __( 'Daloy answered, but refused the API key.', 'daloy-for-woocommerce' ) );

@@ -33,19 +33,22 @@ class Daloy_Plugin {
 			return;
 		}
 
-		$settings = new Daloy_Settings();
-		$sender   = new Daloy_Order_Sender( $settings, new Daloy_Api_Client( $settings ) );
-		$webhooks = new Daloy_Webhook_Controller( $settings, new Daloy_Event_Log() );
+		$settings  = new Daloy_Settings();
+		$sender    = new Daloy_Order_Sender( $settings, new Daloy_Api_Client( $settings ) );
+		$canceller = new Daloy_Order_Canceller( new Daloy_Api_Client( $settings ) );
+		$webhooks  = new Daloy_Webhook_Controller( $settings, new Daloy_Event_Log() );
 
 		// Also creates the table after an update or on a new multisite blog, where activation does not run.
 		add_action( 'init', array( 'Daloy_Event_Log', 'maybe_install' ) );
 		add_action( 'woocommerce_order_status_changed', array( $sender, 'on_status_changed' ), 10, 3 );
 		add_action( Daloy_Order_Sender::HOOK, array( $sender, 'process' ) );
+		add_action( 'woocommerce_order_status_changed', array( $canceller, 'on_status_changed' ), 10, 3 );
+		add_action( Daloy_Order_Canceller::HOOK, array( $canceller, 'process' ) );
 		add_action( 'rest_api_init', array( $webhooks, 'register_routes' ) );
 
 		if ( is_admin() ) {
 			( new Daloy_Admin_Settings( $settings, new Daloy_Api_Client( $settings ) ) )->register();
-			( new Daloy_Order_Box( $sender ) )->register();
+			( new Daloy_Order_Box( $sender, $canceller ) )->register();
 		}
 	}
 }
