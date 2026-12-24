@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<ruleset name="Daloy for WooCommerce">
+	<description>WordPress coding standards for the plugin code.</description>
+	<file>daloy-for-woocommerce.php</file>
+	<file>uninstall.php</file>
+	<file>includes</file>
+	<arg name="extensions" value="php"/>
+	<arg value="sp"/>
+	<config name="minimum_wp_version" value="6.5"/>
+	<!-- Warnings are shown but do not fail the run. -->
+	<config name="ignore_warnings_on_exit" value="1"/>
+	<rule ref="WordPress"/>
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="manage_woocommerce"/>
+				<element value="edit_shop_orders"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="daloy-for-woocommerce"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="daloy"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>
