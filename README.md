@@ -152,7 +152,9 @@ Brands integrate without the dashboard through a versioned REST API under `/v1`
 [`integrations/woocommerce`](integrations/woocommerce/readme.txt) is a PHP plugin that connects a
 WooCommerce shop through the public API above. It sends an order when it reaches a chosen status
 (Action Scheduler, a stable `Idempotency-Key`, bounded retries that respect `Retry-After`), verifies
-`Daloy-Signature` on incoming webhooks, and saves tracking on the order. It works with
+`Daloy-Signature` on incoming webhooks, and saves tracking on the order. Cash on delivery, the
+shipping fee and the customer's note go along to the courier, and cancelling an order in WooCommerce
+cancels it in Daloy. It works with
 High-Performance Order Storage. Its tests need PHP and Composer, but no WordPress install:
 
 ```bash
