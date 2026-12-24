@@ -6,6 +6,7 @@ import type { Envelope } from './envelope.js';
 import { UnroutableError } from './errors.js';
 import { logEvent } from './events-log.js';
 import { insertDeadLetter } from './parking.js';
+import { publishSpan, traceHeaders } from '../tracing.js';
 
 /**
  * Publish one batch of unsent outbox rows, oldest first. Rows are locked with
@@ -32,7 +33,8 @@ export async function relayOnce(db: Kysely<DB>, broker: Broker, batchSize = 100)
     for (const row of rows) {
       const env = row.envelope as Envelope;
       try {
-        await broker.publish({ exchange: row.exchange, routingKey: row.routing_key }, env, row.headers);
+        const target = { exchange: row.exchange, routingKey: row.routing_key };
+        await publishSpan(target, env, row.headers, () => broker.publish(target, env, { ...row.headers, ...traceHeaders() }));
       } catch (err) {
         if (err instanceof UnroutableError) {
           const failed = { ...env, failures: [...env.failures, { at: new Date().toISOString(), attempt: env.attempt, error: 'unroutable', permanent: true }] };

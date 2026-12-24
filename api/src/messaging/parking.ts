@@ -4,6 +4,7 @@ import type { DB } from '../db/schema.js';
 import { withScope } from '../db/scope.js';
 import type { Broker, RawMessage } from './broker.js';
 import { parseEnvelope, type Envelope } from './envelope.js';
+import { partnerOf } from './partner.js';
 import { raiseAlert } from '../alerts/alerts.js';
 import { ERROR_HEADER, QUEUE_HEADER, type TopologyNames } from './topology.js';
 
@@ -28,6 +29,7 @@ export async function insertDeadLetter(tx: Tx, queue: string, env: Envelope): Pr
       envelope: JSON.stringify(env),
       error: last?.error ?? 'unknown error',
       failures: JSON.stringify(env.failures),
+      partner: partnerOf(env),
     })
     .onConflict((oc) => oc.column('message_id').where('message_id', 'is not', null).doNothing())
     .returning('id')

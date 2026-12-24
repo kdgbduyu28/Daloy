@@ -32,6 +32,9 @@ export interface OrderSummary {
   totalMinor: number | null;
   receivedAt: string;
   updatedAt: string;
+  /** Staff only. */
+  shipBy?: string | null;
+  shipAlert?: "due_soon" | "late" | null;
 }
 
 export interface OrderLine {
@@ -91,6 +94,7 @@ export interface OrderDetail {
   totalMinor: number | null;
   placedAt: string | null;
   receivedAt: string;
+  shipBy?: string | null;
   tracking: TrackingRow[];
   timeline: TimelineEntry[];
   steps: StepRow[];
@@ -130,6 +134,17 @@ export interface DeadLetter extends DeadLetterSummary {
   resolution: Record<string, unknown> | null;
 }
 
+export interface DeadLetterGroup {
+  partner: System | null;
+  tenantId: string | null;
+  tenantName: string | null;
+  open: number;
+  replayable: number;
+  newestId: number;
+  lastError: string;
+  answering: boolean | null;
+}
+
 export interface ConnectionRow {
   id: string;
   system: System;
@@ -141,6 +156,25 @@ export interface ConnectionRow {
   last_error: string | null;
   last_error_at: string | null;
   secretFields: string[];
+}
+
+export interface FieldRule {
+  from: string[];
+  separator: string;
+}
+export type FieldRules = Record<string, FieldRule>;
+export interface FieldMapping {
+  targets: { key: string; label: string; scope: "order" | "line" }[];
+  sources: { key: string; label: string; scope: "order" | "line" }[];
+  separators: string[];
+  maxSources: number;
+  rules: FieldRules;
+  preview: MappedOrder;
+}
+export interface MappedOrder {
+  customer: Record<string, string>;
+  shipTo: Record<string, string>;
+  lines: { title?: string }[];
 }
 
 export interface Overview {
@@ -200,6 +234,7 @@ export interface Tenant {
   slug: string;
   name: string;
   wmsClientCode: string | null;
+  shipWithinHours?: number;
 }
 
 export interface StockRow {

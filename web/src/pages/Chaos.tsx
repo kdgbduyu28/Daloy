@@ -138,7 +138,7 @@ function ChaosForm({ accounts }: { accounts: SimAccount[] }) {
         <button className="btn-primary" disabled={apply.isPending}>
           Apply
         </button>
-        {apply.isSuccess && <span className="text-sm text-emerald-700">Applied.</span>}
+        {apply.isSuccess && <span role="status" className="text-sm text-emerald-700">Applied.</span>}
       </div>
       <ErrorNote error={apply.error} />
     </form>
@@ -220,7 +220,7 @@ export function Chaos() {
                     <p className="muted text-sm">{s.description}</p>
                     {running && <p className="mt-1 text-xs text-amber-700">Running until {when(running.endsAt)}</p>}
                   </div>
-                  <button className="btn-ghost shrink-0" disabled={run.isPending || !!running} onClick={() => run.mutate(s.name)}>
+                  <button className="btn-ghost shrink-0" aria-label={`Run ${s.title}`} disabled={run.isPending || !!running} onClick={() => run.mutate(s.name)}>
                     Run
                   </button>
                 </li>

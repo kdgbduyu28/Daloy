@@ -1,7 +1,8 @@
+import { sql } from 'kysely';
 import { audit } from '../audit.js';
 import type { SessionUser } from '../auth/sessions.js';
 import type { Tx } from '../db/client.js';
-import type { DeadLetterStatus } from '../db/schema.js';
+import type { DeadLetterStatus, SimSystem } from '../db/schema.js';
 import { newEnvelope, type Envelope, type Failure } from '../messaging/envelope.js';
 import { logEvent } from '../messaging/events-log.js';
 import { enqueue } from '../messaging/outbox.js';
@@ -144,6 +145,72 @@ export async function replayDeadLetter(
   });
   await logEvent(tx, { env: original, event: 'replayed', queue: row.queue, detail: { replayMessageId: env.messageId, edited } });
   return { messageId: env.messageId };
+}
+
+export interface DeadLetterGroup {
+  /** Null: Daloy's own messages. */
+  partner: SimSystem | null;
+  /** Set for sales channels (a brand's own shop); null for the shared warehouse and courier. */
+  tenantId: string | null;
+  tenantName: string | null;
+  open: number;
+  /** Open ones that still hold a message to send again. */
+  replayable: number;
+  newestId: number;
+  lastError: string;
+  /** The partner's latest call went through, so a replay is likely to work. Null: no calls to judge by. */
+  answering: boolean | null;
+}
+
+/** Open dead letters, counted per partner connection. */
+export async function deadLetterGroups(tx: Tx): Promise<DeadLetterGroup[]> {
+  const { rows } = await sql<DeadLetterGroup>`
+    with open as (
+      select id, partner, case when partner in ('wms', 'carrier') or partner is null then null else tenant_id end as tenant_id,
+             envelope is not null as replayable, error
+      from dead_letters where status = 'open'
+    ), g as (
+      select partner, tenant_id, count(*)::int as open, count(*) filter (where replayable)::int as replayable,
+             max(id)::int as newest, (array_agg(error order by id desc))[1] as last_error
+      from open group by partner, tenant_id
+    )
+    select g.partner, g.tenant_id as "tenantId", t.name as "tenantName", g.open, g.replayable,
+           g.newest as "newestId", g.last_error as "lastError",
+           case when c.last_success_at is null and c.last_error_at is null then null
+                else coalesce(c.last_success_at, '-infinity') > coalesce(c.last_error_at, '-infinity') end as "answering"
+    from g
+    left join tenants t on t.id = g.tenant_id
+    left join connections c on c.system = g.partner and c.tenant_id is not distinct from g.tenant_id
+    order by g.open desc, g.partner nulls last`.execute(tx);
+  return rows;
+}
+
+export const BULK_LIMIT = 100;
+
+/**
+ * Replay a partner's open dead letters as they are, oldest first, up to the newest one the caller
+ * saw: anything parked since is left for a fresh look. One transaction, at most BULK_LIMIT.
+ */
+export async function replayGroup(
+  tx: Tx,
+  by: SessionUser,
+  g: { partner: SimSystem | null; tenantId: string | null; upToId: number },
+): Promise<{ replayed: number; remaining: number }> {
+  const matching = () => {
+    let q = tx
+      .selectFrom('dead_letters')
+      .where('status', '=', 'open')
+      .where('envelope', 'is not', null)
+      .where('id', '<=', g.upToId)
+      .where(sql<boolean>`partner is not distinct from ${g.partner}::text`);
+    if (g.tenantId) q = q.where('tenant_id', '=', g.tenantId);
+    return q;
+  };
+  // Rows someone else is resolving right now are skipped, not waited for.
+  const rows = await matching().select('id').orderBy('id').limit(BULK_LIMIT).forUpdate().skipLocked().execute();
+  for (const r of rows) await replayDeadLetter(tx, r.id, by);
+  const left = await matching().select(sql<number>`count(*)::int`.as('n')).executeTakeFirstOrThrow();
+  return { replayed: rows.length, remaining: left.n };
 }
 
 export async function discardDeadLetter(tx: Tx, id: number, by: SessionUser, reason: string): Promise<void> {

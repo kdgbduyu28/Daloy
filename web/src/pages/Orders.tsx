@@ -9,6 +9,8 @@ import { label, money, when } from "../lib/format";
 
 const STATUSES: OrderStatus[] = ["received", "on_hold", "processing", "partially_shipped", "shipped", "cancelling", "cancelled", "return_expected", "needs_attention"];
 const CHANNELS = ["shopify", "palengke", "retailer", "api"];
+/** Not shipped yet: the only ones that can still be late. */
+const WAITING: OrderStatus[] = ["received", "on_hold", "processing", "needs_attention"];
 const PAGE = 50;
 
 export function Orders() {
@@ -80,7 +82,7 @@ export function Orders() {
       {orders.isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Orders">
           <table className="table">
             <thead>
               <tr>
@@ -90,6 +92,7 @@ export function Orders() {
                 <th>Status</th>
                 <th className="text-right">Total</th>
                 <th>Received</th>
+                {!client && <th>Ship by</th>}
               </tr>
             </thead>
             <tbody>
@@ -108,6 +111,16 @@ export function Orders() {
                   </td>
                   <td className="text-right tabular-nums">{money(o.totalMinor)}</td>
                   <td className="whitespace-nowrap">{when(o.receivedAt)}</td>
+                  {!client && (
+                    <td className="whitespace-nowrap">
+                      {when(o.shipBy)}
+                      {WAITING.includes(o.status) && o.shipAlert && (
+                        <span className="block">
+                          <Badge status={o.shipAlert} tone={o.shipAlert === "late" ? "bad" : "warn"} />
+                        </span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

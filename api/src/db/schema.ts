@@ -9,6 +9,7 @@ export interface TenantsTable {
   slug: string;
   name: string;
   wms_client_code: ColumnType<string | null, string | null | undefined, string | null>;
+  ship_within_hours: Generated<number>;
   created_at: Timestamp;
 }
 
@@ -75,6 +76,7 @@ export interface MessageEventsTable {
   queue: string | null;
   attempt: number;
   detail: Json<Record<string, unknown>>;
+  partner: SimSystem | null;
 }
 
 export type DeadLetterStatus = 'open' | 'replayed' | 'discarded';
@@ -96,6 +98,7 @@ export interface DeadLettersTable {
   resolved_by: string | null;
   resolved_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;
   resolution: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+  partner: SimSystem | null;
 }
 
 // ---- Simulated partner systems (schema `sim`, no row-level security) ----
@@ -264,6 +267,8 @@ export interface OrdersTable {
   placed_at: ColumnType<Date, Date | string, Date | string>;
   received_at: Timestamp;
   updated_at: Timestamp;
+  ship_by: NullableTimestamp;
+  ship_alert: 'due_soon' | 'late' | null;
 }
 
 export interface OrderTimelineTable {

@@ -7,9 +7,9 @@ export const SHOPIFY_API_VERSION = '2026-01';
 const QUERIES = {
   OrdersSince: `query OrdersSince($query: String, $after: String) {
   orders(first: 25, after: $after, sortKey: UPDATED_AT, query: $query) {
-    nodes { id name createdAt updatedAt cancelledAt email phone
-      shippingAddress { name address1 city province zip countryCodeV2 phone }
-      lineItems(first: 100) { nodes { id sku title quantity originalUnitPriceSet { shopMoney { amount currencyCode } } } } }
+    nodes { id name createdAt updatedAt cancelledAt email phone note
+      shippingAddress { name firstName lastName company address1 address2 city province zip countryCodeV2 phone }
+      lineItems(first: 100) { nodes { id sku title variantTitle vendor quantity originalUnitPriceSet { shopMoney { amount currencyCode } } } } }
     pageInfo { hasNextPage endCursor }
   }
 }`,
@@ -31,6 +31,8 @@ export type ShopifyOperation = keyof typeof QUERIES;
 export async function shopifyGraphql<T>(c: Connection, operationName: ShopifyOperation, variables: Record<string, unknown>): Promise<T> {
   await sharedLimiter.take(`shopify:${c.id}`, 2, 40);
   const r = await partnerRequest<{ data?: T; errors?: unknown }>({
+    partner: 'shopify',
+    operation: operationName,
     label: `Shopify ${c.config.shopDomain} ${operationName}`,
     url: c.baseUrl,
     headers: { 'x-shopify-access-token': c.secrets.accessToken! },
@@ -54,8 +56,9 @@ export interface ShopifyGqlOrder {
   cancelledAt: string | null;
   email?: string;
   phone?: string;
-  shippingAddress: { name: string; address1: string; city: string; province: string; zip: string; countryCodeV2: string; phone?: string };
-  lineItems: { nodes: { id: string; sku: string; title: string; quantity: number; originalUnitPriceSet: { shopMoney: { amount: string } } }[] };
+  note?: string | null;
+  shippingAddress: { name: string; firstName?: string | null; lastName?: string | null; company?: string | null; address1: string; address2?: string | null; city: string; province: string; zip: string; countryCodeV2: string; phone?: string };
+  lineItems: { nodes: { id: string; sku: string; title: string; variantTitle?: string | null; vendor?: string | null; quantity: number; originalUnitPriceSet: { shopMoney: { amount: string } } }[] };
 }
 
 export async function ordersSince(c: Connection, updatedAtMin: string, after: string | null) {

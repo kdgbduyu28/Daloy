@@ -1,6 +1,7 @@
 import type { Tx } from '../db/client.js';
 import type { MessageEvent } from '../db/schema.js';
 import type { Envelope } from './envelope.js';
+import { partnerOf } from './partner.js';
 
 export type { MessageEvent } from '../db/schema.js';
 
@@ -19,6 +20,7 @@ export async function logEvent(
       queue: e.queue ?? null,
       attempt: e.env.attempt,
       detail: JSON.stringify(e.detail ?? {}),
+      partner: partnerOf(e.env),
     })
     .execute();
 }

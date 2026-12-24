@@ -88,6 +88,12 @@ Daloy talks to every partner over HTTP with credentials sealed in Postgres (AES-
   done" answers treated as success). 408/429/5xx and broken bodies are retried; other 4xx park.
 - **Inventory sync**: every 5 minutes (or `POST /api/inventory/sync`), stock from the WMS becomes
   the ledger's on-hand, and only changed availability is pushed to Shopify and Palengke.
+- **Watching for trouble**: every order gets a ship-by time (24 hours after it arrives, adjustable
+  per brand); Daloy warns when a quarter of it is left and again when it runs out. A partner whose
+  calls start failing well above its usual rate raises one alert. Dead letters can be replayed a
+  whole partner at a time once it answers again.
+- **Tracing** (off by default): one OpenTelemetry trace follows an order from the HTTP request through
+  the outbox, RabbitMQ and the partner calls. See [docs/tracing.md](docs/tracing.md).
 - **Alerts**: dead letters, orders needing attention and manual steps appear at `GET /api/alerts`,
   and in Slack when `SLACK_WEBHOOK_URL` is set.
 
@@ -106,6 +112,8 @@ first-party; in development Vite does the same.
   the API refuses support), or discard with a reason.
 - **Connections**: health, test call, write-only credentials (current values are never sent back),
   and the Sari Retail purchase-order XSLT, checked against a sample order before it is saved.
+- **Field mapping** on a Shopify or Palengke connection: choose which of the shop's fields fill each
+  order field (say, address line 1 plus line 2), with a preview and no code
 - **Mappings**, **Chaos** (break any simulated partner, or run a scenario), **Alerts**, **Audit**
   log and **Users**.
 - **Brands** see only their own orders and stock; the API enforces it, not just the menu.
@@ -161,4 +169,12 @@ npm test                        # needs TEST_* URLs in api/.env (Postgres + Rabb
 npm run lint && npm run typecheck
 cd ../web
 npm run typecheck && npm test && npm run build
+npx playwright install chromium # once; downloads a browser
+npm run e2e                     # needs the same TEST_* URLs
 ```
+
+`npm run e2e` drives the real dashboard, API, simulators and RabbitMQ in a browser: sign-in,
+overview, an order's timeline, replaying a dead letter, breaking the warehouse and mending it, and a
+brand seeing only its own orders. It also checks every page against WCAG 2.1 A and AA with axe. It
+starts its own servers on ports 8031 and 5191, with quick retries and a fast warehouse, against
+the test database. CI runs it on every push.

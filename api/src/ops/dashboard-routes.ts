@@ -1,6 +1,7 @@
 import { Type } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { sql } from 'kysely';
+import { audit } from '../audit.js';
 import { authed, requireRole } from '../auth/guard.js';
 import { withScope } from '../db/scope.js';
 
@@ -108,9 +109,31 @@ export const dashboardRoutes: FastifyPluginAsyncTypebox = async (app) => {
 
   app.get('/api/tenants', { preHandler: anyone, schema: { tags: ['tenants'] } }, async (req) => {
     const { scope } = authed(req);
-    const items = await withScope(db, scope, (tx) => tx.selectFrom('tenants').select(['id', 'slug', 'name', 'wms_client_code as wmsClientCode']).orderBy('name').execute());
+    const items = await withScope(db, scope, (tx) => tx.selectFrom('tenants').select(['id', 'slug', 'name', 'wms_client_code as wmsClientCode', ...(scope.kind === 'client' ? [] : (['ship_within_hours as shipWithinHours'] as const))]).orderBy('name').execute());
     return { items };
   });
+
+  app.put(
+    '/api/tenants/:id/ship-within',
+    {
+      preHandler: engineers,
+      schema: {
+        tags: ['tenants'],
+        description: 'Hours from receiving an order to shipping it. Orders already received keep their time.',
+        params: Type.Object({ id: Type.String({ format: 'uuid' }) }),
+        body: Type.Object({ hours: Type.Integer({ minimum: 1, maximum: 720 }) }),
+      },
+    },
+    async (req, reply) => {
+      const { user, scope } = authed(req);
+      const ok = await withScope(db, scope, async (tx) => {
+        const r = await tx.updateTable('tenants').set({ ship_within_hours: req.body.hours }).where('id', '=', req.params.id).returning('id').executeTakeFirst();
+        if (r) await audit(tx, { actorId: user.id, tenantId: r.id, action: 'tenant.ship_within_saved', targetType: 'tenant', targetId: r.id, detail: { hours: req.body.hours } });
+        return !!r;
+      });
+      return ok ? { ok: true } : reply.code(404).send({ error: 'not_found' });
+    },
+  );
 
   app.get(
     '/api/inventory',

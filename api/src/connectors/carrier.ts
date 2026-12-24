@@ -1,7 +1,7 @@
 import type { Connection } from '../connections/store.js';
 import type { ShipTo } from '../orders/canonical.js';
 import type { Parcel } from '../workflows/contract.js';
-import { partnerRequest } from './http.js';
+import { partnerRequest, pathPattern } from './http.js';
 
 /** Bilis Express (docs/partners/bilis-express.md). */
 export interface Rate {
@@ -18,7 +18,7 @@ export interface Label {
 }
 
 const call = <T>(c: Connection, path: string, json: unknown, accept?: number[]) =>
-  partnerRequest<T>({ label: `Bilis Express POST ${path}`, method: 'POST', url: `${c.baseUrl}${path}`, headers: { authorization: `Bearer ${c.secrets.apiKey}` }, json, accept });
+  partnerRequest<T>({ partner: 'carrier', operation: `POST ${pathPattern(path)}`, label: `Bilis Express POST ${path}`, method: 'POST', url: `${c.baseUrl}${path}`, headers: { authorization: `Bearer ${c.secrets.apiKey}` }, json, accept });
 
 export async function rates(c: Connection, clientCode: string, parcel: Parcel, shipTo: ShipTo): Promise<Rate[]> {
   return (await call<{ rates: Rate[] }>(c, '/rates', { clientCode, parcel, shipTo })).body.rates;

@@ -42,12 +42,12 @@ export function Stock() {
         )}
       </PageHeader>
       <p className="muted mb-3 text-sm">Available is what the sales channels are told: on hand, less reserved for open orders, less the safety buffer.</p>
-      {sync.isSuccess && <p className="mb-2 text-sm text-emerald-700">Stock sync queued.</p>}
+      {sync.isSuccess && <p role="status" className="mb-2 text-sm text-emerald-700">Stock sync queued.</p>}
       <ErrorNote error={stock.error ?? sync.error} />
       {stock.isLoading ? (
         <Loading />
       ) : (
-        <TableWrap>
+        <TableWrap label="Stock">
           <table className="table">
             <thead>
               <tr>

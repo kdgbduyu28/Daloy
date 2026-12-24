@@ -76,7 +76,7 @@ export const hookRoutes: FastifyPluginAsync<{ now?: () => Date }> = async (app, 
         .returning('id')
         .executeTakeFirst();
       if (!row) return false;
-      await enqueue(tx, { exchange: names.commands, routingKey: 'partner.webhook' }, newEnvelope('partner.webhook', { inboundId: row.id }, { tenantId: conn.tenantId }));
+      await enqueue(tx, { exchange: names.commands, routingKey: 'partner.webhook' }, newEnvelope('partner.webhook', { inboundId: row.id, system: conn.system }, { tenantId: conn.tenantId }));
       return true;
     });
     req.log.info({ system, topic, duplicate: !fresh }, 'webhook received');

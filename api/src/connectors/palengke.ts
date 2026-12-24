@@ -37,6 +37,8 @@ export async function ensureFreshToken(tx: Tx, key: string, connectionId: string
   const s = c.secrets;
   const q = new URLSearchParams({ partner_id: s.partnerId!, timestamp: String(ts), sign: sign(s.partnerKey!, s.partnerId!, signedPath(c, path), ts) });
   const r = await partnerRequest<{ error: string; message: string; access_token: string; refresh_token: string; expire_in: number }>({
+    partner: 'palengke',
+    operation: `POST ${path}`,
     label: 'Palengke token refresh',
     url: `${c.baseUrl}${path}?${q}`,
     json: { refresh_token: s.refreshToken, shop_id: c.config.shopId, partner_id: s.partnerId },
@@ -63,7 +65,7 @@ async function shopCall<T>(c: Connection, method: 'GET' | 'POST', path: string, 
     shop_id: c.config.shopId!,
     sign: sign(s.partnerKey!, s.partnerId!, signedPath(c, path), ts, s.accessToken!, c.config.shopId!),
   });
-  return partnerRequest<Envelope<T> & T>({ label: `Palengke ${method} ${path}`, method, url: `${c.baseUrl}${path}?${q}`, json: body, accept: [401, ...accept] });
+  return partnerRequest<Envelope<T> & T>({ partner: 'palengke', operation: `${method} ${path}`, label: `Palengke ${method} ${path}`, method, url: `${c.baseUrl}${path}?${q}`, json: body, accept: [401, ...accept] });
 }
 
 /** A shop call that refreshes the token once if the marketplace says it expired. */
@@ -86,7 +88,7 @@ export interface PalengkeOrderDetail {
   update_time?: number;
   buyer_username: string;
   total_amount: number;
-  recipient_address: { name: string; phone?: string; full_address: string; city: string; state: string; zipcode: string };
+  recipient_address: { name: string; phone?: string; full_address: string; city: string; state: string; zipcode: string; region?: string };
   item_list: { item_name: string; model_sku: string; model_quantity_purchased: number; model_discounted_price: number }[];
 }
 

@@ -79,7 +79,7 @@ export function ApiKeys() {
       ) : !keys.data?.items.length ? (
         <Empty>No API keys yet.</Empty>
       ) : (
-        <TableWrap>
+        <TableWrap label="API keys">
           <table className="table">
             <thead>
               <tr>
@@ -89,7 +89,9 @@ export function ApiKeys() {
                 <th>Created</th>
                 <th>Last used</th>
                 <th>Status</th>
-                <th />
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { errorMessage } from "../api/client";
 import { label } from "../lib/format";
+import { useTitle } from "../lib/title";
 
 const TONES = {
   good: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200",
@@ -45,6 +46,7 @@ export function Badge({ status, tone }: { status: string; tone?: Tone }) {
 }
 
 export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+  useTitle(title);
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h1 className="h1">{title}</h1>
@@ -66,9 +68,13 @@ export function Loading() {
   return <p className="muted text-sm">Loading…</p>;
 }
 
-/** Tables scroll sideways on a phone instead of squashing. */
-export function TableWrap({ children }: { children: ReactNode }) {
-  return <div className="card overflow-x-auto p-0">{children}</div>;
+/** Tables scroll sideways on a phone instead of squashing. Named and focusable, so a keyboard can scroll them too. */
+export function TableWrap({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="card overflow-x-auto p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-daloy-600" role="region" aria-label={label} tabIndex={0}>
+      {children}
+    </div>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

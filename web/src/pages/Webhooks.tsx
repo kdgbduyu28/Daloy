@@ -64,7 +64,7 @@ function Deliveries({ sub }: { sub: WebhookSubscription }) {
       ) : !data?.items.length ? (
         <Empty>No deliveries.</Empty>
       ) : (
-        <TableWrap>
+        <TableWrap label="Deliveries">
           <table className="table">
             <thead>
               <tr>
@@ -73,14 +73,16 @@ function Deliveries({ sub }: { sub: WebhookSubscription }) {
                 <th>Attempts</th>
                 <th>Last response</th>
                 <th>Next attempt</th>
-                <th />
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
               {data.items.map((d) => (
                 <tr key={d.id} className="align-top">
                   <td>
-                    <button className="text-left text-daloy-700 hover:underline" onClick={() => setOpen(open === d.id ? null : d.id)}>
+                    <button className="text-left text-daloy-700 hover:underline" aria-expanded={open === d.id} onClick={() => setOpen(open === d.id ? null : d.id)}>
                       {d.eventType}
                     </button>
                     {d.orderId && (
@@ -149,7 +151,7 @@ export function Webhooks() {
                       Enable
                     </button>
                   )}
-                  <button className="btn-ghost" onClick={() => setOpen(open === s.id ? null : s.id)}>
+                  <button className="btn-ghost" aria-expanded={open === s.id} onClick={() => setOpen(open === s.id ? null : s.id)}>
                     {open === s.id ? "Hide deliveries" : "Deliveries"}
                   </button>
                 </div>

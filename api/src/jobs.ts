@@ -1,4 +1,5 @@
 import { flushAlertsToSlack } from './alerts/alerts.js';
+import { watchPartnerFailures, watchShipTimes } from './alerts/watch.js';
 import { pollAll, type PollDeps } from './inbound/polls.js';
 import { syncInventory } from './inventory/sync.js';
 import { withScope } from './db/scope.js';
@@ -16,8 +17,8 @@ export interface JobOptions {
 }
 
 /**
- * Scheduled work while the service is awake (spec §5.3): channel polls, inventory sync and the
- * Slack alert flush. Each job never overlaps itself; one API process runs them (spec §5).
+ * Scheduled work while the service is awake (spec §5.3): channel polls, inventory sync, the
+ * late-order and failing-partner checks, and the Slack alert flush. Each job never overlaps itself; one API process runs them (spec §5).
  */
 export function startJobs(d: PollDeps, o: JobOptions): { stop(): Promise<void>; runNow(job: 'poll' | 'inventory'): Promise<void> } {
   const onError = o.onError ?? (() => undefined);
@@ -25,10 +26,12 @@ export function startJobs(d: PollDeps, o: JobOptions): { stop(): Promise<void>; 
     poll: () => pollAll(d, (what, err) => onError(what, err)),
     inventory: () => syncInventory(d),
     idempotency: () => withScope(d.db, { kind: 'system' }, (tx) => purgeIdempotencyKeys(tx)),
+    shipTimes: () => watchShipTimes(d.db),
+    partnerFailures: () => watchPartnerFailures(d.db),
     ...(o.webhooks ? { webhooks: () => deliverDue({ db: d.db, secretsKey: d.secretsKey, allowPrivate: o.webhooks!.allowPrivate }) } : {}),
     ...(o.slackWebhookUrl ? { alerts: () => flushAlertsToSlack(d.db, o.slackWebhookUrl!) } : {}),
   };
-  const every: Record<string, number> = { poll: o.pollMs ?? 60_000, inventory: o.inventoryMs ?? 300_000, alerts: o.alertsMs ?? 10_000, idempotency: 3_600_000, webhooks: o.webhooks?.everyMs ?? 5_000 };
+  const every: Record<string, number> = { poll: o.pollMs ?? 60_000, inventory: o.inventoryMs ?? 300_000, alerts: o.alertsMs ?? 10_000, idempotency: 3_600_000, shipTimes: 60_000, partnerFailures: 60_000, webhooks: o.webhooks?.everyMs ?? 5_000 };
   const running = new Map<string, Promise<void>>();
   const timers: NodeJS.Timeout[] = [];
   let stopped = false;

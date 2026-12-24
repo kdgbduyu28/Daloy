@@ -27,6 +27,8 @@ export async function submitShipNotice(c: Connection, n: ShipNotice) {
       `<sari:Carrier>Bilis Express</sari:Carrier><sari:TrackingNumber>${xmlEscape(n.trackingNumber)}</sari:TrackingNumber><sari:Lines>${lines}</sari:Lines></sari:SubmitShipNotice>`,
   );
   const r = await partnerRequest<string>({
+    partner: 'retailer',
+    operation: 'SubmitShipNotice',
     label: 'Sari Retail SubmitShipNotice',
     url: c.baseUrl,
     as: 'text',

@@ -11,7 +11,7 @@ body {
     @apply rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-900/5;
   }
   .input {
-    @apply rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm focus:border-daloy-500 focus:outline-none focus:ring-1 focus:ring-daloy-500;
+    @apply rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm placeholder:text-slate-500 focus:border-daloy-500 focus:outline-none focus:ring-1 focus:ring-daloy-500;
   }
   .muted {
     @apply text-slate-500;
