@@ -72,7 +72,8 @@ Units the warehouse backorders go out as a second shipment through the same step
   hold with a reason. Staff fix the cause and call `POST /api/orders/:id/resume`.
 - **Cancellation**: waits for any command in flight, then undoes what was done in order (cancel at
   the warehouse, void the label, release stock, tell the channel). If the parcel ships before the
-  warehouse cancel lands, the order finishes as *return expected* instead.
+  warehouse cancel lands, the order finishes as *return expected* instead. If the warehouse or courier
+  answers a slow retry after the order was cancelled, that is undone too.
 
 ## Connectors
 
@@ -129,7 +130,12 @@ Brands integrate without the dashboard through a versioned REST API under `/v1`
 - **Per-brand API keys** (`Authorization: Bearer dly_…`), stored hashed; every request runs under
   the brand's row-level-security scope, so a key cannot read another brand's data.
 - **Create orders** (`POST /v1/orders`, `Idempotency-Key` required: retries and concurrent
-  duplicates create one order), **read orders** with shipments and timelines, **read stock**.
+  duplicates create one order), with optional shipping fee, cash on delivery and delivery notes that
+  reach the courier; **read orders** with shipments and timelines; **read stock**; test a key
+  (`GET /v1/me`).
+- **Cancel orders** (`POST /v1/orders/:id/cancel`): decided under the workflow run's row lock, so the
+  answer is true when it is given: cancelled, being stopped at the warehouse, or `409` once a parcel
+  has left. Repeats are safe and `order.cancelled` is created once.
 - **Rate limits** per key, one error shape, keyset pagination, OpenAPI 3.1 generated from the
   TypeBox schemas the server validates with.
 - **Partner webhooks**: `order.received`, `order.shipped`, `order.cancelled`, `tracking.updated`
