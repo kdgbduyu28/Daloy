@@ -13,6 +13,9 @@ class Fake {
 	public static $requests  = array();
 	public static $actions   = array();
 	public static $logs      = array();
+	public static $notices   = array();
+	public static $can       = true;
+	public static $nonce     = '';
 
 	public static function reset() {
 		self::$options   = array();
@@ -21,8 +24,14 @@ class Fake {
 		self::$requests  = array();
 		self::$actions   = array();
 		self::$logs      = array();
+		self::$notices   = array();
+		self::$can       = true;
+		self::$nonce     = '';
 	}
 }
+
+/** Thrown where WordPress would end the request. */
+class Fake_Exit extends Exception {}
 
 class WP_Error {
 	private $code;
@@ -127,6 +136,13 @@ class WC_Order {
 	public $meta     = array();
 	public $notes    = array();
 
+	public $total          = 0;
+	public $total_refunded = 0;
+	public $shipping_total = 0;
+	public $shipping_tax   = 0;
+	public $payment_method = 'bacs';
+	public $customer_note  = '';
+
 	public function get_id() {
 		return $this->id;
 	}
@@ -157,6 +173,30 @@ class WC_Order {
 
 	public function get_item_total( $item, $inc_tax, $round ) {
 		return $item->price;
+	}
+
+	public function get_total() {
+		return (string) $this->total;
+	}
+
+	public function get_total_refunded() {
+		return (string) $this->total_refunded;
+	}
+
+	public function get_shipping_total() {
+		return (string) $this->shipping_total;
+	}
+
+	public function get_shipping_tax() {
+		return (string) $this->shipping_tax;
+	}
+
+	public function get_payment_method() {
+		return $this->payment_method;
+	}
+
+	public function get_customer_note() {
+		return $this->customer_note;
 	}
 
 	public function has_shipping_address() {
@@ -262,7 +302,7 @@ function wc_get_logger() {
 
 function as_has_scheduled_action( $hook, $args, $group ) {
 	foreach ( Fake::$actions as $action ) {
-		if ( $action['args'] === $args ) {
+		if ( $action['hook'] === $hook && $action['args'] === $args ) {
 			return true;
 		}
 	}
@@ -281,8 +321,8 @@ function as_unschedule_all_actions( $hook, $args, $group ) {
 	Fake::$actions = array_values(
 		array_filter(
 			Fake::$actions,
-			static function ( $action ) use ( $args ) {
-				return $action['args'] !== $args;
+			static function ( $action ) use ( $hook, $args ) {
+				return $action['hook'] !== $hook || $action['args'] !== $args;
 			}
 		)
 	);
@@ -345,4 +385,38 @@ function sanitize_key( $key ) {
 
 function __( $text, $domain ) {
 	return $text;
+}
+
+function esc_html__( $text, $domain ) {
+	return $text;
+}
+
+function current_user_can( $capability ) {
+	return Fake::$can;
+}
+
+function check_admin_referer( $action ) {
+	if ( Fake::$nonce !== $action ) {
+		throw new Fake_Exit( 'bad nonce' );
+	}
+}
+
+function wp_die( $message ) {
+	throw new Fake_Exit( $message );
+}
+
+function get_current_user_id() {
+	return 1;
+}
+
+function set_transient( $name, $value, $seconds ) {
+	Fake::$notices[] = $value;
+}
+
+function admin_url( $path ) {
+	return 'https://shop.example.test/wp-admin/' . $path;
+}
+
+function wp_safe_redirect( $url ) {
+	throw new Fake_Exit( 'redirect' );
 }

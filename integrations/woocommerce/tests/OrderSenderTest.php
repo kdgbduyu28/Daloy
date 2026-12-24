@@ -31,7 +31,7 @@ final class OrderSenderTest extends DaloyTestCase {
 		$request = Fake::$requests[0];
 		$this->assertSame( 'https://api.example.test/v1/orders', $request['url'] );
 		$this->assertSame( 'Bearer test-api-key', $request['headers']['Authorization'] );
-		$this->assertStringStartsWith( 'woo-7-v1-', $request['headers']['Idempotency-Key'] );
+		$this->assertStringStartsWith( 'woo-7-v2-', $request['headers']['Idempotency-Key'] );
 		$this->assertSame( 0, $request['redirection'] );
 		$this->assertSame( self::DALOY_ID, $order->get_meta( Daloy_Order_Data::ID ) );
 		$this->assertSame( 'received', $order->get_meta( Daloy_Order_Data::STATUS ) );
@@ -156,5 +156,15 @@ final class OrderSenderTest extends DaloyTestCase {
 		$this->assertSame( 60, Daloy_Api_Client::parse_retry_after( 'Thu, 01 Jan 1970 00:02:00 GMT', 60 ) );
 		$this->assertSame( 0, Daloy_Api_Client::parse_retry_after( 'soon', 60 ) );
 		$this->assertSame( 604800, Daloy_Api_Client::parse_retry_after( '99999999', 60 ) );
+	}
+
+	public function test_warns_when_daloy_has_an_earlier_version_without_cash_on_delivery() {
+		$order                 = $this->order();
+		$order->payment_method = 'cod';
+		$this->answer( 409, array( 'error' => 'duplicate_reference', 'message' => 'Exists', 'orderId' => self::DALOY_ID ) );
+		$this->answer( 200, $this->api_order() );
+		$this->sender->process( 7 );
+		$this->assertSame( self::DALOY_ID, $order->get_meta( Daloy_Order_Data::ID ) );
+		$this->assertStringContainsString( 'earlier version', $order->get_meta( Daloy_Order_Data::LAST_ERROR ) );
 	}
 }

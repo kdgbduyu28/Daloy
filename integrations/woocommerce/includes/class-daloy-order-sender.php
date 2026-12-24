@@ -203,18 +203,18 @@ class Daloy_Order_Sender {
 			$this->fail( $order, $conflict );
 			return;
 		}
-		$changed = self::line_list( $payload ) !== self::line_list( $body );
+		$changed = self::gist( $payload ) !== self::gist( $body );
 		$this->link( $order, $id, $body, $changed ? __( 'Daloy has an earlier version of this order. Its API cannot change orders, so tell the warehouse what changed.', 'daloy-for-woocommerce' ) : '' );
 	}
 
 	/**
-	 * SKUs and quantities of an order body, for comparing.
+	 * SKUs, quantities and cash to collect of an order body, for comparing.
 	 *
 	 * @param array $body Order body.
 	 * @return string[]
 	 */
-	private static function line_list( array $body ) {
-		$list = array();
+	private static function gist( array $body ) {
+		$list = array( 'cod ' . ( isset( $body['codAmountMinor'] ) ? $body['codAmountMinor'] : 0 ) );
 		foreach ( isset( $body['lines'] ) && is_array( $body['lines'] ) ? $body['lines'] : array() as $line ) {
 			$list[] = ( isset( $line['sku'] ) ? $line['sku'] : '' ) . ' x ' . ( isset( $line['qty'] ) ? $line['qty'] : '' );
 		}

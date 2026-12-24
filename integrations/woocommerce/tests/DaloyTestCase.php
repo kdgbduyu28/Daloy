@@ -42,6 +42,7 @@ abstract class DaloyTestCase extends TestCase {
 			'phone'      => '09170000000',
 		);
 		$order->items    = array( 3 => new Fake_Item( 'Barako', 2, 249.5, new Fake_Product( 'KAPE-0001' ) ) );
+		$order->total    = 499;
 		Fake::$orders[ $id ] = $order;
 		return $order;
 	}

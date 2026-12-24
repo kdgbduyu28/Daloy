@@ -14,10 +14,11 @@ defined( 'ABSPATH' ) || exit;
 class Daloy_Order_Payload {
 
 	/** Raise when the same order would produce a different body. */
-	const VERSION = 1;
+	const VERSION = 2;
 
 	const MAX_LINES = 100;
 	const MAX_QTY   = 10000;
+	const MAX_NOTES = 500;
 
 	/**
 	 * Build the body.
@@ -62,11 +63,63 @@ class Daloy_Order_Payload {
 			'lines'     => $lines,
 			'currency'  => 'PHP',
 		);
+
+		$payload += self::money( $order, $lines );
+
+		$notes = self::cut( trim( wp_strip_all_tags( (string) $order->get_customer_note() ) ), self::MAX_NOTES );
+		if ( '' !== $notes ) {
+			$payload['deliveryNotes'] = $notes;
+		}
 		$created = $order->get_date_created();
 		if ( $created ) {
 			$payload['placedAt'] = gmdate( 'Y-m-d\TH:i:s\Z', $created->getTimestamp() );
 		}
 		return $payload;
+	}
+
+	/**
+	 * Shipping, the rest of the order total, and what the courier collects.
+	 *
+	 * Daloy adds up lines + shipping + other fees - discount. Everything the shop's total holds
+	 * besides lines and shipping (order fees, items that need no shipping, money already refunded,
+	 * rounding) goes in as one fee or discount, so Daloy's total is the shop's to the centavo.
+	 *
+	 * @param WC_Order $order Order.
+	 * @param array    $lines Lines of the body.
+	 * @return array
+	 */
+	private static function money( WC_Order $order, array $lines ) {
+		$due      = max( 0, self::centavos( (float) $order->get_total() - (float) $order->get_total_refunded() ) );
+		$shipping = max( 0, self::centavos( (float) $order->get_shipping_total() + (float) $order->get_shipping_tax() ) );
+		$rest     = $due - $shipping;
+		foreach ( $lines as $line ) {
+			$rest -= $line['qty'] * $line['unitPriceMinor'];
+		}
+
+		$money = array( 'shippingFeeMinor' => $shipping );
+		if ( $rest > 0 ) {
+			$money['otherFeesMinor'] = $rest;
+		} elseif ( $rest < 0 ) {
+			$money['discountMinor'] = -$rest;
+		}
+		// "cod" is WooCommerce's own cash on delivery method. For every other one the courier collects nothing.
+		if ( 'cod' === $order->get_payment_method() && $due > 0 ) {
+			$money['paymentMethod']  = 'cod';
+			$money['codAmountMinor'] = $due;
+		} else {
+			$money['paymentMethod'] = 'prepaid';
+		}
+		return $money;
+	}
+
+	/**
+	 * Pesos to centavos.
+	 *
+	 * @param float $pesos Amount.
+	 * @return int
+	 */
+	private static function centavos( $pesos ) {
+		return (int) round( $pesos * 100 );
 	}
 
 	/**
@@ -114,7 +167,7 @@ class Daloy_Order_Payload {
 				'sku'            => $sku,
 				'qty'            => (int) $qty,
 				// What the customer paid for one unit, after discounts and with tax, in centavos.
-				'unitPriceMinor' => max( 0, (int) round( (float) $order->get_item_total( $item, true, false ) * 100 ) ),
+				'unitPriceMinor' => max( 0, self::centavos( (float) $order->get_item_total( $item, true, false ) ) ),
 			);
 
 			$title = self::cut( trim( wp_strip_all_tags( $item->get_name() ) ), 300 );
