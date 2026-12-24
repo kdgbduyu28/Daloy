@@ -136,3 +136,14 @@ test('the OpenAPI document lists only /v1 paths', async () => {
   expect(paths.every((p) => p.startsWith('/v1'))).toBe(true);
   expect(paths).not.toContain('/api/auth/login');
 });
+
+test('GET /v1/me names the brand and key, and never shows the key', async () => {
+  const r = await get('/v1/me', 'banig-home');
+  expect(r.statusCode).toBe(200);
+  expect(r.json()).toEqual({
+    brand: { id: ids.tenants['banig-home'], slug: 'banig-home', name: expect.any(String) },
+    apiKey: { id: expect.any(String), name: expect.any(String) },
+  });
+  expect(r.body).not.toContain(ids.apiKeys['banig-home']);
+  expect((await app.inject({ method: 'GET', url: '/v1/me', headers: { authorization: 'Bearer dly_wrong' } })).statusCode).toBe(401);
+});
