@@ -141,6 +141,20 @@ Brands integrate without the dashboard through a versioned REST API under `/v1`
   (SSRF), on save and again before each delivery.
 - The dashboard has **API keys** (admin) and **Webhooks** (deliveries, attempts, resend) pages.
 
+## WooCommerce plugin
+
+[`integrations/woocommerce`](integrations/woocommerce/readme.txt) is a PHP plugin that connects a
+WooCommerce shop through the public API above. It sends an order when it reaches a chosen status
+(Action Scheduler, a stable `Idempotency-Key`, bounded retries that respect `Retry-After`), verifies
+`Daloy-Signature` on incoming webhooks, and saves tracking on the order. It works with
+High-Performance Order Storage. Its tests need PHP and Composer, but no WordPress install:
+
+```bash
+cd integrations/woocommerce
+composer install
+composer test && composer lint
+```
+
 ## Local setup (no Docker)
 
 Needs Postgres.app 17 on port 5435 and Homebrew RabbitMQ.
