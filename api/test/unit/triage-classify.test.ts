@@ -4,7 +4,7 @@ import { explain } from '../../src/triage/explain.js';
 import { codeOf, factsOf, fingerprint, isDistinct, statusOf, type Facts } from '../../src/triage/facts.js';
 import { errorWords } from '../../src/triage/redact.js';
 import { parseRunbook, RUNBOOKS } from '../../src/triage/runbooks.js';
-import { CASES, type Case } from './cases.js';
+import { CASES, type Case } from './triage-cases.js';
 
 const facts = (c: Pick<Case, 'error' | 'partner'> & Partial<Case>, rest: Partial<Facts> = {}): Facts => ({
   ...factsOf(c.error, {
