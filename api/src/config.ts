@@ -1,4 +1,5 @@
 import { loadSimConfig, type SimConfig } from './sim/config.js';
+import { loadTriageAi, type TriageAiConfig } from './triage/config.js';
 
 export interface Config {
   port: number;
@@ -28,6 +29,8 @@ export interface Config {
     /** TRACING_SAMPLE_RATIO, default 1: share of traces to keep. */
     sampleRatio: number;
   };
+  /** TRIAGE_AI, default off: a model that may summarise failures for staff (docs/triage.md). */
+  triageAi: TriageAiConfig | null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -94,5 +97,6 @@ export function loadConfig(env: Env): Config {
       enabled: env.TRACING_ENABLED === 'true',
       sampleRatio: ratio(env.TRACING_SAMPLE_RATIO ?? '1', 'TRACING_SAMPLE_RATIO'),
     },
+    triageAi: loadTriageAi(env),
   };
 }

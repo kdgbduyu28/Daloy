@@ -46,6 +46,13 @@ test("support replays a dead letter once the warehouse is back, and the order mo
   await page.goto("/dead-letters");
   await page.getByRole("link", { name: String(letter.id), exact: true }).click();
   await expect(page.getByRole("heading", { name: `Dead letter ${letter.id}` })).toBeVisible();
+  // The likely cause, from fixed rules: no model is configured here.
+  const triage = page.getByRole("region", { name: "Likely cause" });
+  await expect(triage).toContainText("Partner down or slow");
+  await expect(triage).toContainText("From rules");
+  await expect(triage.getByRole("button", { name: /Ask AI/ })).toHaveCount(0);
+  await triage.getByRole("button", { name: "The rules are right" }).click();
+  await expect(triage.getByRole("status")).toContainText("Real cause recorded: Partner down or slow");
   // Only engineers and admins may change what is sent again.
   await expect(page.getByRole("button", { name: "Edit payload" })).toHaveCount(0);
 

@@ -5,6 +5,7 @@ import type { ConnectionRow } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
 import { ENGINEERS, can } from "../auth/roles";
 import { FieldMappingEditor } from "../components/FieldMappingEditor";
+import { TriagePanel } from "../components/TriagePanel";
 import { Badge, ErrorNote, Json, Loading, PageHeader } from "../components/ui";
 import { ago, label } from "../lib/format";
 
@@ -103,6 +104,7 @@ function XsltEditor({ c }: { c: ConnectionRow }) {
 function ConnectionCard({ c, engineer }: { c: ConnectionRow; engineer: boolean }) {
   const qc = useQueryClient();
   const [panel, setPanel] = useState<"none" | "credentials" | "xslt" | "fields">("none");
+  const [why, setWhy] = useState(false);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["connections"] });
   const test = useMutation({
     mutationFn: () => post<{ ok: boolean | null; message: string }>(`/connections/${c.id}/test`),
@@ -133,6 +135,14 @@ function ConnectionCard({ c, engineer }: { c: ConnectionRow; engineer: boolean }
           </span>
         )}
       </p>
+      {failing && (
+        <div className="mt-3 flex flex-col items-start gap-3">
+          <button className="btn-ghost" aria-expanded={why} onClick={() => setWhy((w) => !w)}>
+            Why is it failing?
+          </button>
+          {why && <TriagePanel kind="connections" id={c.id} />}
+        </div>
+      )}
       {engineer && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button className="btn-ghost" disabled={test.isPending} onClick={() => test.mutate()}>

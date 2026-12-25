@@ -52,6 +52,23 @@ test("an order and its messages are accessible", async ({ page, hub }) => {
   await expectAccessible(page);
 });
 
+test("a dead letter with its likely cause is accessible", async ({ page, hub }) => {
+  await hub.breakWarehouse();
+  const letter = await hub.deadLetterFor(await hub.placeOrder("kape-tayo", "KAPE-0004"));
+  await signInAs(page, "admin");
+  await page.goto(`/dead-letters/${letter.id}`);
+  const triage = page.getByRole("region", { name: "Likely cause" });
+  await triage.getByText(/^Runbook: The partner is down/).click();
+  await triage.getByRole("button", { name: "Record the real cause" }).click();
+  await expect(triage.getByLabel("Real cause")).toBeVisible();
+  await expectAccessible(page);
+
+  await page.goto("/connections");
+  await page.getByRole("button", { name: "Why is it failing?" }).first().click();
+  await expect(page.getByRole("region", { name: "Likely cause" })).toContainText("From rules");
+  await expectAccessible(page);
+});
+
 test("orders are accessible on a phone, where the table scrolls sideways", async ({ page, hub }) => {
   await hub.placeOrder("banig-home", "BANIG-0002");
   await page.setViewportSize({ width: 375, height: 812 });

@@ -42,6 +42,11 @@ test('tracing is off unless asked for, and its ratio is checked', () => {
   for (const bad of ['2', '-1', 'half', '']) expect(() => loadConfig({ ...base, TRACING_SAMPLE_RATIO: bad })).toThrow('TRACING_SAMPLE_RATIO');
 });
 
+test('failure triage uses no model unless asked for', () => {
+  expect(loadConfig(base).triageAi).toBeNull();
+  expect(() => loadConfig({ ...base, TRIAGE_AI: 'claude' })).toThrow('TRIAGE_AI_API_KEY is required');
+});
+
 test('commit falls back to the commit Render is deploying', () => {
   expect(loadConfig({ ...base, RENDER_GIT_COMMIT: 'abc123' }).commit).toBe('abc123');
   expect(loadConfig({ ...base, COMMIT: 'x', RENDER_GIT_COMMIT: 'abc123' }).commit).toBe('x');
