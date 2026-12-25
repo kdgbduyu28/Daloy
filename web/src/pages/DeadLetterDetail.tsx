@@ -5,6 +5,7 @@ import { api, post } from "../api/client";
 import type { DeadLetter } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
 import { ENGINEERS, can } from "../auth/roles";
+import { TriagePanel } from "../components/TriagePanel";
 import { Badge, ErrorNote, Json, Loading, PageHeader } from "../components/ui";
 import { when } from "../lib/format";
 
@@ -138,6 +139,7 @@ export function DeadLetterDetail() {
         </section>
 
         <section className="flex flex-col gap-4 lg:col-span-2">
+          <TriagePanel kind="dead-letters" id={d.id} />
           {mode === "edit" ? (
             <div className="card flex flex-col gap-2">
               <label htmlFor="payload" className="h2">

@@ -31,6 +31,14 @@ function setup(role: Role) {
     "/api/sim/heartbeat": null,
     "/api/dead-letters": { items: [] },
     "GET /api/dead-letters/7": deadLetter,
+    "GET /api/triage/dead-letters/7": {
+      suggestion: { cause: "bad_address", confidence: "high", summary: "The address was refused.", evidence: [], steps: [{ text: "Check it." }] },
+      runbooks: [],
+      incidents: [],
+      ai: null,
+      aiAvailable: false,
+      feedback: null,
+    },
     "POST /api/dead-letters/7/replay": () => new Status(202, { messageId: "m-2" }),
     "POST /api/dead-letters/7/discard": null,
   });

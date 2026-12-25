@@ -134,6 +134,33 @@ export interface DeadLetter extends DeadLetterSummary {
   resolution: Record<string, unknown> | null;
 }
 
+export type TriageCause =
+  | "auth_expired"
+  | "rate_limited"
+  | "partner_down"
+  | "bad_mapping"
+  | "bad_address"
+  | "duplicate"
+  | "order_state"
+  | "bad_message"
+  | "setup_missing"
+  | "daloy_bug"
+  | "unknown";
+
+/** Why something failed and what to do about it. A suggestion only. */
+export interface Triage {
+  /** From fixed rules, always. */
+  suggestion: { cause: TriageCause; confidence: "high" | "medium" | "low"; summary: string; evidence: string[]; steps: { text: string; to?: string }[] };
+  runbooks: { id: string; title: string; body: string }[];
+  incidents: { id: string; cause: TriageCause; note: string; recordedAt: string; same: boolean }[];
+  /** From a model, only when someone asked for it. */
+  ai: { cause: TriageCause; explanation: string; steps: string[]; citations: string[]; provider: string; model: string; at: string } | null;
+  aiAvailable: boolean;
+  /** Only in the answer to asking the model. */
+  aiProblem?: "over_budget" | "timeout" | "provider_error" | "invalid_answer" | null;
+  feedback: { cause: TriageCause; note: string; recordedAt: string; rulesRight: boolean; aiRight: boolean | null } | null;
+}
+
 export interface DeadLetterGroup {
   partner: System | null;
   tenantId: string | null;
