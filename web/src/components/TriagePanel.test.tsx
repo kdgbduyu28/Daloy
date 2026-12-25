@@ -72,7 +72,8 @@ describe("triage panel", () => {
     expect(p.getByText("New product.")).toBeInTheDocument();
     expect(p.queryByText("Written by AI")).not.toBeInTheDocument();
     expect(p.queryByRole("button", { name: /Ask AI/ })).not.toBeInTheDocument();
-    expect(fetch.mock.calls.filter(([, i]) => i?.method === "POST")).toHaveLength(0);
+    // The app's own heartbeat is a POST too; nothing may be sent to the AI.
+    expect(fetch.mock.calls.filter(([url, i]) => i?.method === "POST" && String(url).includes("/triage/"))).toHaveLength(0);
   });
 
   it("asks the AI only when told to, and labels its answer", async () => {

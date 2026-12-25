@@ -309,5 +309,5 @@ export async function askAi(
       .execute();
     return answer && latestAi(tx, t);
   });
-  return { ...visible(l), ai: ai ?? l.ai, aiProblem: outcome === 'ok' || outcome === 'pending' ? null : outcome };
+  return { ...visible(l), ai: ai ?? l.ai, aiProblem: outcome === 'ok' ? null : outcome };
 }
