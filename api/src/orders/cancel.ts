@@ -6,7 +6,8 @@ import { fulfillment, type FulfillmentCtx } from '../workflows/fulfillment.js';
 import { addTimeline } from './timeline.js';
 
 export type CancelResult =
-  | { outcome: 'not_found' | 'already_shipped' }
+  | { outcome: 'not_found' }
+  | { outcome: 'already_shipped' }
   /** `requested` is false when the order was already cancelled or being cancelled. */
   | { outcome: 'cancelled' | 'cancelling'; requested: boolean };
 
