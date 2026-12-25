@@ -92,6 +92,9 @@ Daloy talks to every partner over HTTP with credentials sealed in Postgres (AES-
   per brand); Daloy warns when a quarter of it is left and again when it runs out. A partner whose
   calls start failing well above its usual rate raises one alert. Dead letters can be replayed a
   whole partner at a time once it answers again.
+- **Failure triage**: a dead letter or a failing connection comes with a likely cause, the evidence and
+  what to do, from fixed rules, short runbooks and causes staff confirmed before. An AI summary is
+  optional and off by default. It only suggests. See [docs/triage.md](docs/triage.md).
 - **Tracing** (off by default): one OpenTelemetry trace follows an order from the HTTP request through
   the outbox, RabbitMQ and the partner calls. See [docs/tracing.md](docs/tracing.md).
 - **Alerts**: dead letters, orders needing attention and manual steps appear at `GET /api/alerts`,
@@ -109,7 +112,8 @@ first-party; in development Vite does the same.
 - **Orders** with filters, and each order's timeline, workflow steps and every message by
   correlation id. Staff can resume a held order or cancel one.
 - **Dead letters**: inspect, replay as is, replay an edited payload (engineers and admins only;
-  the API refuses support), or discard with a reason.
+  the API refuses support), or discard with a reason. Each shows its likely cause and next steps, and
+  staff can say what it really was.
 - **Connections**: health, test call, write-only credentials (current values are never sent back),
   and the Sari Retail purchase-order XSLT, checked against a sample order before it is saved.
 - **Field mapping** on a Shopify or Palengke connection: choose which of the shop's fields fill each
