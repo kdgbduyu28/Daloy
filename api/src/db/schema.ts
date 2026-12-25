@@ -489,7 +489,45 @@ export interface SimBrandInboxTable {
   received_at: Generated<Date>;
 }
 
+export interface TriageIncidentsTable {
+  id: Generated<number>;
+  tenant_id: string | null;
+  dead_letter_id: number | null;
+  connection_id: string | null;
+  partner: SimSystem | null;
+  message_type: string | null;
+  http_status: number | null;
+  error_code: string | null;
+  error_words: string;
+  fingerprint: string;
+  rules_cause: string;
+  ai_cause: string | null;
+  cause: string;
+  note: string;
+  recorded_by: string | null;
+  recorded_at: Timestamp;
+}
+
+export type TriageAiOutcome = 'pending' | 'ok' | 'timeout' | 'provider_error' | 'invalid_answer';
+
+export interface TriageAiCallsTable {
+  id: Generated<number>;
+  at: Timestamp;
+  dead_letter_id: number | null;
+  connection_id: string | null;
+  requested_by: string | null;
+  provider: string;
+  model: string;
+  cost_micros: number;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  outcome: ColumnType<TriageAiOutcome, TriageAiOutcome | undefined, TriageAiOutcome>;
+  answer: NullableJson<unknown>;
+}
+
 export interface DB {
+  triage_incidents: TriageIncidentsTable;
+  triage_ai_calls: TriageAiCallsTable;
   api_keys: ApiKeysTable;
   idempotency_keys: IdempotencyKeysTable;
   api_events: ApiEventsTable;
