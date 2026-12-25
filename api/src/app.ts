@@ -19,6 +19,8 @@ import type { DB } from './db/schema.js';
 import type { ChaosOptions } from './sim/chaos.js';
 import { registerSimulators } from './sim/index.js';
 import { publicApi } from './public-api/plugin.js';
+import type { TriageModel } from './triage/model.js';
+import { triageRoutes } from './triage/routes.js';
 import { currentTraceId, endRequestSpan, startRequestSpan, withSpan } from './tracing.js';
 import type { Span } from '@opentelemetry/api';
 
@@ -37,6 +39,8 @@ export interface AppDeps {
   now?: () => Date;
   /** Queue depths for the overview (main.ts reads them through the broker). */
   queueDepths?: () => Promise<QueueDepth[]>;
+  /** Tests pass a fake model for failure triage; otherwise the settings decide. */
+  triageModel?: TriageModel | null;
 }
 
 declare module 'fastify' {
@@ -109,6 +113,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.db) {
     await app.register(authRoutes);
     await app.register(deadLetterRoutes);
+    await app.register(triageRoutes, { model: deps.triageModel });
     await app.register(orderRoutes);
     app.decorate('queueDepths', deps.queueDepths ?? null);
     await app.register(opsRoutes);
