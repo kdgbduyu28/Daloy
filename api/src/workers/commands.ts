@@ -92,7 +92,15 @@ export const COMMAND_HANDLERS: Record<CommandType, Handler> = {
       await reply(tx, d.names, env, 'carrier.label_failed', { error: 'no_rates' });
       return;
     }
-    const r = await carrier.buyLabel(c, { clientCode, service: best.service, parcel, shipTo, reference: str(p, 'reference') });
+    const r = await carrier.buyLabel(c, {
+      clientCode,
+      service: best.service,
+      parcel,
+      shipTo,
+      reference: str(p, 'reference'),
+      ...(typeof p.codAmountMinor === 'number' ? { codAmountMinor: p.codAmountMinor } : {}),
+      ...(typeof p.deliveryNotes === 'string' ? { deliveryNotes: p.deliveryNotes } : {}),
+    });
     await markHealth(tx, c.id, null);
     if (!r.ok) {
       await reply(tx, d.names, env, 'carrier.label_failed', { error: r.error });

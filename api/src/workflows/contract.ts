@@ -25,6 +25,9 @@ export type EventType =
   | 'channel.fulfilled'
   | 'channel.cancelled';
 
+/** The one courier Daloy books with, as the public API and webhooks name it. */
+export const CARRIER = 'bilis' as const;
+
 export interface WarehouseLine {
   sku: string;
   qty: number;

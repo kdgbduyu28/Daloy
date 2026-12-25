@@ -115,3 +115,53 @@ test('an extra property → 400 invalid_request', async () => {
   expect(r.statusCode).toBe(400);
   expect(r.json()).toMatchObject({ error: 'invalid_request' });
 });
+
+const stored = () =>
+  withScope(db, sys, (tx) =>
+    tx.selectFrom('orders').select(['total_minor', 'shipping_fee_minor', 'other_fees_minor', 'discount_minor', 'payment_method', 'cod_amount_minor', 'delivery_notes']).executeTakeFirstOrThrow(),
+  );
+
+test('without the optional fields nothing is assumed: the total is the lines and the response has no new fields', async () => {
+  const o = (await post(body())).json();
+  expect(o.totalMinor).toBe(480000);
+  for (const k of ['shippingFeeMinor', 'otherFeesMinor', 'discountMinor', 'paymentMethod', 'codAmountMinor', 'deliveryNotes']) expect(o).not.toHaveProperty(k);
+  expect(await stored()).toEqual({ total_minor: 480000, shipping_fee_minor: null, other_fees_minor: null, discount_minor: null, payment_method: null, cod_amount_minor: null, delivery_notes: null });
+});
+
+test('shipping, fees and discount change the total; COD and notes are kept', async () => {
+  const extra = { shippingFeeMinor: 15000, otherFeesMinor: 500, discountMinor: 10000, paymentMethod: 'cod', codAmountMinor: 485500, deliveryNotes: 'Blue gate, ring twice' };
+  const r = await post(body(extra));
+  expect(r.statusCode).toBe(201);
+  expect(r.json()).toMatchObject({ ...extra, totalMinor: 485500 });
+  expect(await stored()).toEqual({
+    total_minor: 485500,
+    shipping_fee_minor: 15000,
+    other_fees_minor: 500,
+    discount_minor: 10000,
+    payment_method: 'cod',
+    cod_amount_minor: 485500,
+    delivery_notes: 'Blue gate, ring twice',
+  });
+});
+
+test('blank delivery notes are left out', async () => {
+  expect((await post(body({ deliveryNotes: '  ' }))).json()).not.toHaveProperty('deliveryNotes');
+});
+
+test.each([
+  ['COD without an amount', { paymentMethod: 'cod' }, 422, 'invalid_cod_amount'],
+  ['an amount without COD', { codAmountMinor: 100 }, 422, 'invalid_cod_amount'],
+  ['an amount on a prepaid order', { paymentMethod: 'prepaid', codAmountMinor: 100 }, 422, 'invalid_cod_amount'],
+  ['COD above the total', { paymentMethod: 'cod', codAmountMinor: 480001 }, 422, 'invalid_cod_amount'],
+  ['a discount above the total', { discountMinor: 480001 }, 422, 'invalid_discount'],
+  ['COD of nothing', { paymentMethod: 'cod', codAmountMinor: 0 }, 400, 'invalid_request'],
+  ['a negative fee', { shippingFeeMinor: -1 }, 400, 'invalid_request'],
+  ['part of a centavo', { shippingFeeMinor: 1.5 }, 400, 'invalid_request'],
+  ['an unknown payment method', { paymentMethod: 'gcash' }, 400, 'invalid_request'],
+  ['notes that are too long', { deliveryNotes: 'x'.repeat(501) }, 400, 'invalid_request'],
+])('%s is refused and nothing is stored', async (_name, over, status, error) => {
+  const r = await post(body(over));
+  expect(r.statusCode).toBe(status);
+  expect(r.json()).toMatchObject({ error });
+  expect(await orders()).toEqual([]);
+});

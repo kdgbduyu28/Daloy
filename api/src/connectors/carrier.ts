@@ -27,8 +27,19 @@ export async function rates(c: Connection, clientCode: string, parcel: Parcel, s
 /** Cheapest service wins; ties go to the faster one. */
 export const cheapest = (rs: Rate[]) => [...rs].sort((a, b) => a.amountMinor - b.amountMinor || a.etaDays - b.etaDays)[0];
 
+export interface LabelRequest {
+  clientCode: string;
+  service: string;
+  parcel: Parcel;
+  shipTo: ShipTo;
+  reference: string;
+  /** Cash to collect at the door; left out when there is none. */
+  codAmountMinor?: number;
+  deliveryNotes?: string;
+}
+
 /** Buying twice with the same reference returns the same label, so retries never buy two. */
-export async function buyLabel(c: Connection, a: { clientCode: string; service: string; parcel: Parcel; shipTo: ShipTo; reference: string }) {
+export async function buyLabel(c: Connection, a: LabelRequest) {
   const r = await call<Label & { error?: string; message?: string }>(c, '/shipments', a, [400, 422]);
   return r.status >= 400 ? ({ ok: false, error: r.body.error ?? r.body.message ?? `HTTP ${r.status}` } as const) : ({ ok: true, label: r.body } as const);
 }

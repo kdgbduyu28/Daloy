@@ -125,3 +125,24 @@ test('an event without a valid runId is permanent (parked, not retried)', async 
   await expect(deliver(db, 'wms.accepted', { runId: 'nope' })).rejects.toThrow(/runId/);
   await expect(deliver(db, 'wms.accepted', { runId: '00000000-0000-4000-8000-000000000000' })).rejects.toThrow(/no fulfillment run/);
 });
+
+test('the courier gets the cash to collect and the note; the warehouse gets neither', async () => {
+  await start({ paymentMethod: 'cod', codAmountMinor: 90000, deliveryNotes: 'Blue gate' });
+  const cmds = await pump(db);
+  expect(cmds[1]).toMatchObject({ type: 'carrier.label', payload: { codAmountMinor: 90000, deliveryNotes: 'Blue gate' } });
+  expect(JSON.stringify(cmds[0]!.payload)).not.toMatch(/codAmountMinor|Blue gate/);
+});
+
+test('without COD or a note, the label request has neither', async () => {
+  await start();
+  const label = (await pump(db))[1]!;
+  expect(label.payload).not.toHaveProperty('codAmountMinor');
+  expect(label.payload).not.toHaveProperty('deliveryNotes');
+});
+
+test('a split order collects each parcel\'s share, and the shares add up', async () => {
+  // 3 units: 1 now, 2 backordered. 100001 does not divide by 3.
+  await start({ lines: [{ channelSku: 'KT-ARABICA-250', qty: 3, unitPriceMinor: 45000 }], paymentMethod: 'cod', codAmountMinor: 100001 });
+  const labels = (await pump(db, { ...happy, 'wms.submit': partialPack })).filter((c) => c.type === 'carrier.label');
+  expect(labels.map((c) => c.payload.codAmountMinor)).toEqual([33334, 66667]);
+});

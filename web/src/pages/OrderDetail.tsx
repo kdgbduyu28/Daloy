@@ -68,6 +68,30 @@ export function OrderDetail() {
             <dd>{when(o.receivedAt)}</dd>
             <dt className="muted">Total</dt>
             <dd>{money(o.totalMinor)}</dd>
+            {o.shippingFeeMinor !== undefined && (
+              <>
+                <dt className="muted">Shipping</dt>
+                <dd>{money(o.shippingFeeMinor)}</dd>
+              </>
+            )}
+            {!!o.otherFeesMinor && (
+              <>
+                <dt className="muted">Other fees</dt>
+                <dd>{money(o.otherFeesMinor)}</dd>
+              </>
+            )}
+            {!!o.discountMinor && (
+              <>
+                <dt className="muted">Discount</dt>
+                <dd>−{money(o.discountMinor)}</dd>
+              </>
+            )}
+            {o.paymentMethod && (
+              <>
+                <dt className="muted">Payment</dt>
+                <dd>{o.paymentMethod === "cod" ? `Cash on delivery: ${money(o.codAmountMinor)}` : "Prepaid"}</dd>
+              </>
+            )}
             {o.holdReason && (
               <>
                 <dt className="muted">Hold</dt>
@@ -91,6 +115,12 @@ export function OrderDetail() {
                   <br />
                   {o.shipTo.line1}, {o.shipTo.city}, {o.shipTo.province} {o.shipTo.postalCode}
                 </dd>
+              </>
+            )}
+            {o.deliveryNotes && (
+              <>
+                <dt className="muted">Delivery notes</dt>
+                <dd className="whitespace-pre-wrap break-words">{o.deliveryNotes}</dd>
               </>
             )}
           </dl>

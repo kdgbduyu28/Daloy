@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyError } from 'fastify';
 import { ApiError } from './common.js';
 import { resolveApiKey } from './keys.js';
+import { publicMeRoutes } from './me.js';
 import { publicOrderRoutes } from './orders.js';
 import { publicWebhookRoutes } from './webhooks.js';
 
@@ -64,6 +65,7 @@ export const publicApi: FastifyPluginAsyncTypebox = async (app) => {
     }),
   });
 
+  await app.register(publicMeRoutes);
   await app.register(publicOrderRoutes);
   await app.register(publicWebhookRoutes);
 };

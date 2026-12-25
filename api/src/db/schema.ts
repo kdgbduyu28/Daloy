@@ -196,6 +196,8 @@ export interface SimShipmentsTable {
   events: ColumnType<{ status: ShipmentStatus; at: string }[], string | undefined, string>;
   next_step_at: NullableTimestamp;
   created_at: Timestamp;
+  cod_amount_minor: number | null;
+  delivery_notes: string | null;
 }
 
 export interface SimChaosTable {
@@ -249,6 +251,7 @@ export interface SimGeneratorStateTable {
 export type OrderStatus =
   | 'received' | 'on_hold' | 'processing' | 'partially_shipped' | 'shipped'
   | 'cancelling' | 'cancelled' | 'return_expected' | 'needs_attention';
+export type PaymentMethod = 'prepaid' | 'cod';
 export type OrderChannel = 'shopify' | 'palengke' | 'retailer' | 'api';
 
 export interface OrdersTable {
@@ -269,6 +272,13 @@ export interface OrdersTable {
   updated_at: Timestamp;
   ship_by: NullableTimestamp;
   ship_alert: 'due_soon' | 'late' | null;
+  shipping_fee_minor: number | null;
+  other_fees_minor: number | null;
+  discount_minor: number | null;
+  payment_method: PaymentMethod | null;
+  cod_amount_minor: number | null;
+  /** Personal data, like ship_to: never in logs or traces. */
+  delivery_notes: string | null;
 }
 
 export interface OrderTimelineTable {

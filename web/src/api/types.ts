@@ -92,6 +92,13 @@ export interface OrderDetail {
   shipTo: Record<string, string | undefined> | null;
   lines: OrderLine[];
   totalMinor: number | null;
+  /** Only on orders that came with them. */
+  shippingFeeMinor?: number;
+  otherFeesMinor?: number;
+  discountMinor?: number;
+  paymentMethod?: "prepaid" | "cod";
+  codAmountMinor?: number;
+  deliveryNotes?: string;
   placedAt: string | null;
   receivedAt: string;
   shipBy?: string | null;

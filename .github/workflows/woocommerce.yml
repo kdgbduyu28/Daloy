@@ -1,0 +1,36 @@
+name: WooCommerce plugin
+
+on:
+  push:
+    paths: ['integrations/woocommerce/**']
+  pull_request:
+    paths: ['integrations/woocommerce/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/woocommerce
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.1', '8.4']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - run: composer test
+      - run: composer lint
+        if: matrix.php == '8.4'

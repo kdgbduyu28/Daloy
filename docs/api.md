@@ -19,6 +19,13 @@ Pantalan admins create keys in the dashboard (**API keys**). A key is shown once
 its SHA-256 hash. A key belongs to one brand and only ever sees that brand's data. A missing,
 unknown or revoked key gets `401 unauthorized`.
 
+`GET /v1/me` tests a key without changing anything. It answers with the brand the key belongs to and
+the key's name in the dashboard:
+
+```json
+{ "brand": { "id": "…", "slug": "kape-tayo", "name": "Kape Tayo" }, "apiKey": { "id": "…", "name": "Web shop" } }
+```
+
 ## Idempotency
 
 Every `POST` needs an `Idempotency-Key` header (1–255 characters; a UUID is a good choice). Daloy
@@ -53,8 +60,9 @@ Every error has the same shape and an HTTP status:
 | 401 | `unauthorized` | No valid API key |
 | 404 | `not_found` | No such resource **for this brand** |
 | 409 | `duplicate_reference` | An order with this `reference` exists (`orderId` included) |
+| 409 | `already_shipped` | Cancelling an order that has shipped, or partly shipped |
 | 409 | `subscription_disabled` | Resend to a switched-off subscription |
-| 422 | `unknown_sku`, `idempotency_key_reused`, `url_not_allowed`, `too_many_subscriptions` | See the endpoint |
+| 422 | `unknown_sku`, `invalid_cod_amount`, `invalid_discount`, `idempotency_key_reused`, `url_not_allowed`, `too_many_subscriptions` | See the endpoint |
 | 429 | `rate_limited` | See rate limits |
 | 500 | `internal_error` | Our fault; quote the `x-correlation-id` response header |
 
@@ -70,8 +78,49 @@ for the next page; `limit` is 1–100 (default 50). Cursors are opaque.
   in centavos (`unitPriceMinor`). `reference` is your own order number and must be unique.
 - `GET /v1/orders?status&channel&reference&updatedSince&limit&cursor` lists orders from every
   channel (Shopify, Palengke, Sari Retail, API).
-- `GET /v1/orders/:id` returns one order with its shipments (tracking numbers and parcel events)
-  and its timeline.
+- `GET /v1/orders/:id` returns one order with its shipments (carrier, tracking number and parcel
+  events) and its timeline.
+- `POST /v1/orders/:id/cancel` cancels an order that has not shipped.
+
+### Shipping, payment and delivery notes
+
+All optional on `POST /v1/orders`, and returned by `GET /v1/orders/:id` when the order has them.
+Amounts are whole centavos, at most 1,000,000,000 (₱10 million).
+
+| Field | Meaning |
+| --- | --- |
+| `shippingFeeMinor` | What the buyer pays for shipping |
+| `otherFeesMinor` | Anything else added to the lines: payment fees, gift wrap, items Daloy does not ship |
+| `discountMinor` | A discount on the whole order that is not already in the unit prices |
+| `paymentMethod` | `cod`: the courier collects `codAmountMinor`. `prepaid`: the courier collects nothing |
+| `codAmountMinor` | Cash to collect, at least 1. Required with `cod`, refused without it, and at most the order total |
+| `deliveryNotes` | A note for the courier, up to 500 characters. Personal data: it is stored like the address and never logged |
+
+`totalMinor` is lines + shipping + other fees − discount. Without these fields it is the sum of the
+lines, as before, and the courier is told nothing about payment.
+
+If the warehouse splits an order, each parcel collects the share of the COD amount that its goods are
+worth, and the last parcel collects the rest.
+
+### Cancelling
+
+`POST /v1/orders/:id/cancel` takes an optional body `{ "reason": "…" }` (up to 200 characters, shown to
+warehouse staff, so leave personal data out). It works on orders from any channel. For Shopify,
+Palengke and Sari Retail orders, Daloy's staff are also asked to cancel the order there.
+
+| Answer | Meaning |
+| --- | --- |
+| `200`, `status: "cancelled"` | Cancelled. Nothing will ship |
+| `202`, `status: "cancelling"` | Daloy is stopping the order at the warehouse and voiding any label |
+| `409 already_shipped` | A parcel has left, so it is too late. Arrange a return |
+
+**`202` is not a promise.** The warehouse may have handed over the parcel moments before. Wait for the
+webhook: `order.cancelled` means it was stopped. `order.shipped` means it was too late, and the order
+ends as `return_expected`. If the warehouse does not answer, the order ends as `needs_attention` and
+Daloy's staff finish the cancellation.
+
+Cancelling again is safe: it gives the current state, and `order.cancelled` is created only once. Use a
+new `Idempotency-Key` to get the current state; the same key repeats the first answer.
 
 ## Stock
 

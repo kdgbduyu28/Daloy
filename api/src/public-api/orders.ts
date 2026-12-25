@@ -1,4 +1,4 @@
-import { Type } from '@sinclair/typebox';
+import { Type, type Static } from '@sinclair/typebox';
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { sql } from 'kysely';
 import { withScope } from '../db/scope.js';
@@ -7,7 +7,8 @@ import { ApiError, apiCaller, SECURITY } from './common.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import { withIdempotency } from './idempotency.js';
 import { audit } from '../audit.js';
-import { CanonicalOrderSchema, type CanonicalOrder } from '../orders/canonical.js';
+import { cancelOrder } from '../orders/cancel.js';
+import { CanonicalOrderSchema, orderTotalMinor, type CanonicalOrder } from '../orders/canonical.js';
 import { receiveOrder } from '../orders/intake.js';
 import { topologyNames } from '../messaging/topology.js';
 
@@ -30,7 +31,14 @@ export const OrderSchema = Type.Composite([
   Type.Object({
     lines: Type.Array(Type.Object({ sku: Type.String(), title: Type.Optional(Type.String()), qty: Type.Integer(), unitPriceMinor: Type.Integer() })),
     shipTo: Type.Record(Type.String(), Type.Unknown()),
-    shipments: Type.Array(Type.Object({ shipment: Type.Integer(), trackingNumber: Type.String(), status: Type.String(), events: Type.Array(Type.Unknown()) })),
+    // Only on orders created with them.
+    shippingFeeMinor: Type.Optional(Type.Integer()),
+    otherFeesMinor: Type.Optional(Type.Integer()),
+    discountMinor: Type.Optional(Type.Integer()),
+    paymentMethod: Type.Optional(Type.String()),
+    codAmountMinor: Type.Optional(Type.Integer()),
+    deliveryNotes: Type.Optional(Type.String()),
+    shipments: Type.Array(Type.Object({ shipment: Type.Integer(), carrier: Type.String(), trackingNumber: Type.String(), status: Type.String(), events: Type.Array(Type.Unknown()) })),
     timeline: Type.Array(Type.Object({ at: Type.String({ format: 'date-time' }), kind: Type.String(), message: Type.String() })),
   }),
 ]);
@@ -56,10 +64,28 @@ export const CreateOrderBody = Type.Object(
       { minItems: 1, maxItems: 100 },
     ),
     currency: Type.Literal('PHP'),
+    shippingFeeMinor: Canon.shippingFeeMinor,
+    otherFeesMinor: Canon.otherFeesMinor,
+    discountMinor: Canon.discountMinor,
+    paymentMethod: Canon.paymentMethod,
+    codAmountMinor: Canon.codAmountMinor,
+    deliveryNotes: Canon.deliveryNotes,
     placedAt: Type.Optional(Type.String({ format: 'date-time' })),
   },
   { additionalProperties: false },
 );
+
+/** The rules between the money fields, which the schema cannot say. */
+function checkMoney(b: Static<typeof CreateOrderBody>) {
+  const total = orderTotalMinor(b);
+  if (total < 0) throw new ApiError(422, 'invalid_discount', 'discountMinor is more than the lines, shipping and fees together.');
+  if (b.paymentMethod !== 'cod') {
+    if (b.codAmountMinor !== undefined) throw new ApiError(422, 'invalid_cod_amount', 'codAmountMinor needs paymentMethod "cod".');
+    return;
+  }
+  if (b.codAmountMinor === undefined) throw new ApiError(422, 'invalid_cod_amount', 'paymentMethod "cod" needs codAmountMinor.');
+  if (b.codAmountMinor > total) throw new ApiError(422, 'invalid_cod_amount', `codAmountMinor is more than the order total (${total}).`);
+}
 
 export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const db = app.db;
@@ -85,6 +111,7 @@ export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       // runs as system with every row tied to the key's tenant explicitly.
       const r = await withScope(db, { kind: 'system' }, (tx) =>
         withIdempotency(tx, { tenantId, key: req.headers['idempotency-key'] as string, method: 'POST', path: '/v1/orders', body: b }, async () => {
+          checkMoney(b);
           const skus = [...new Set(b.lines.map((l) => l.sku))];
           const known = await tx.selectFrom('inventory_levels').select('warehouse_sku').where('tenant_id', '=', tenantId).where('warehouse_sku', 'in', skus).execute();
           const unknown = skus.filter((s) => !known.some((k) => k.warehouse_sku === s));
@@ -98,6 +125,12 @@ export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
             lines: b.lines.map((l) => ({ channelSku: l.sku, qty: l.qty, unitPriceMinor: l.unitPriceMinor, ...(l.title ? { title: l.title } : {}) })),
             currency: 'PHP',
             placedAt: b.placedAt ?? new Date().toISOString(),
+            ...(b.shippingFeeMinor === undefined ? {} : { shippingFeeMinor: b.shippingFeeMinor }),
+            ...(b.otherFeesMinor === undefined ? {} : { otherFeesMinor: b.otherFeesMinor }),
+            ...(b.discountMinor === undefined ? {} : { discountMinor: b.discountMinor }),
+            ...(b.paymentMethod === undefined ? {} : { paymentMethod: b.paymentMethod }),
+            ...(b.codAmountMinor === undefined ? {} : { codAmountMinor: b.codAmountMinor }),
+            ...(b.deliveryNotes?.trim() ? { deliveryNotes: b.deliveryNotes.trim() } : {}),
           };
           const got = await receiveOrder(tx, names, tenantId, order);
           if (!got.created) {
@@ -109,6 +142,45 @@ export const publicOrderRoutes: FastifyPluginAsyncTypebox = async (app) => {
       );
       if (r.replayed) reply.header('idempotent-replayed', 'true');
       return reply.code(r.status as 201).send(r.body);
+    },
+  );
+
+  app.post(
+    '/orders/:id/cancel',
+    {
+      schema: {
+        tags: ['orders'],
+        summary: 'Cancel an order that has not shipped',
+        description:
+          'Requires an Idempotency-Key header. 200: the order is cancelled. 202: Daloy is stopping it at the warehouse; order.cancelled follows, or order.shipped if the parcel had already left. 409 already_shipped: too late. Cancelling again is safe.',
+        security: SECURITY,
+        headers: Type.Object({ 'idempotency-key': Type.String({ minLength: 1, maxLength: 255 }) }),
+        params: IdParams,
+        // Null: the body may be left out.
+        body: Type.Union([
+          Type.Object({ reason: Type.Optional(Type.String({ maxLength: 200, description: 'Shown to warehouse staff. Leave personal data out.' })) }, { additionalProperties: false }),
+          Type.Null(),
+        ]),
+        response: { 200: OrderSchema, 202: OrderSchema, 400: ErrorSchema, 404: ErrorSchema, 409: ErrorSchema, 422: ErrorSchema },
+      },
+    },
+    async (req, reply) => {
+      const { keyId, tenantId } = apiCaller(req);
+      const { id } = req.params;
+      // As system, like creating one; cancelOrder finds the order by the key's tenant.
+      const r = await withScope(db, { kind: 'system' }, (tx) =>
+        withIdempotency(tx, { tenantId, key: req.headers['idempotency-key'] as string, method: 'POST', path: `/v1/orders/${id}/cancel`, body: req.body ?? {} }, async () => {
+          const c = await cancelOrder(tx, names, { tenantId, orderId: id, reason: req.body?.reason?.trim() || undefined });
+          if (c.outcome === 'not_found') throw new ApiError(404, 'not_found', 'No order with that id.');
+          if (c.outcome === 'already_shipped') {
+            throw new ApiError(409, 'already_shipped', 'The order, or part of it, has already shipped, so it can no longer be cancelled.');
+          }
+          if (c.requested) await audit(tx, { actorId: null, tenantId, action: 'order.cancelled_via_api', targetType: 'order', targetId: id, detail: { apiKeyId: keyId } });
+          return { status: c.outcome === 'cancelled' ? 200 : 202, body: (await clientOrderView(tx, id))! };
+        }),
+      );
+      if (r.replayed) reply.header('idempotent-replayed', 'true');
+      return reply.code(r.status as 200 | 202).send(r.body);
     },
   );
 

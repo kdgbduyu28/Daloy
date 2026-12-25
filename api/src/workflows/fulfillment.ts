@@ -3,13 +3,14 @@ import { raiseAlert } from '../alerts/alerts.js';
 import type { OrderStatus, RunState } from '../db/schema.js';
 import { consume, release, reserve } from '../inventory/ledger.js';
 import type { CanonicalOrder, ShipTo } from '../orders/canonical.js';
-import type { EventPayloads, Packed, WarehouseLine } from './contract.js';
+import { CARRIER, type EventPayloads, type Packed, type WarehouseLine } from './contract.js';
 import type { Exec, StepResult, WorkflowDef } from './engine.js';
 
 export interface FulfillmentLine {
   channelSku: string;
   title?: string;
   qty: number;
+  unitPriceMinor?: number;
   warehouseSku?: string;
 }
 
@@ -18,6 +19,8 @@ export interface Shipment {
   lines: WarehouseLine[];
   wmsOrderId?: string;
   packed?: Packed;
+  /** This parcel's share of the cash on delivery. */
+  codAmountMinor?: number;
   label?: { trackingNumber: string; labelUrl: string; service: string; amountMinor: number };
   shippedAt?: string;
   fulfilledAt?: string;
@@ -34,6 +37,8 @@ export interface FulfillmentCtx {
   channelOrderNumber: string;
   shipTo: ShipTo;
   lines: FulfillmentLine[];
+  codAmountMinor?: number;
+  deliveryNotes?: string;
   reserved: boolean;
   shipments: Shipment[];
   returnExpected?: boolean;
@@ -50,7 +55,9 @@ export function newFulfillmentContext(a: { orderId: string; tenantId: string; cl
     channelOrderId: a.order.channelOrderId,
     channelOrderNumber: a.order.channelOrderNumber,
     shipTo: a.order.shipTo,
-    lines: a.order.lines.map((l) => ({ channelSku: l.channelSku, title: l.title, qty: l.qty })),
+    lines: a.order.lines.map((l) => ({ channelSku: l.channelSku, title: l.title, qty: l.qty, unitPriceMinor: l.unitPriceMinor })),
+    codAmountMinor: a.order.codAmountMinor,
+    deliveryNotes: a.order.deliveryNotes,
     reserved: false,
     shipments: [],
   };
@@ -61,6 +68,27 @@ const current = (c: FulfillmentCtx): Shipment => c.shipments.at(-1)!;
 const done = (goto?: string | null): StepResult => (goto === undefined ? { kind: 'done' } : { kind: 'done', goto });
 const hold = (reason: string): StepResult => ({ kind: 'hold', reason });
 const ev = <K extends keyof EventPayloads>(p: Record<string, unknown>) => p as unknown as EventPayloads[K];
+
+/**
+ * The cash to collect with the current parcel. When units are backordered, the parcel takes the
+ * share of what is still owed that its goods are worth, and the last parcel takes the rest: the
+ * buyer never pays for units that have not arrived, and the shares always add up to the amount.
+ */
+function codShare(c: FulfillmentCtx): number {
+  const s = current(c);
+  const left = (c.codAmountMinor ?? 0) - c.shipments.slice(0, -1).reduce((sum, x) => sum + (x.codAmountMinor ?? 0), 0);
+  const rest = s.packed?.backordered ?? [];
+  if (!s.packed || rest.length === 0) return left;
+  const price = (sku: string) => {
+    const same = c.lines.filter((l) => l.warehouseSku === sku);
+    const units = same.reduce((n, l) => n + l.qty, 0);
+    return units ? same.reduce((n, l) => n + l.qty * (l.unitPriceMinor ?? 0), 0) / units : 0;
+  };
+  const value = (lines: WarehouseLine[]) => lines.reduce((n, l) => n + l.qty * price(l.sku), 0);
+  const here = value(s.packed.lines);
+  const all = here + value(rest);
+  return all > 0 ? Math.round((left * here) / all) : left;
+}
 
 const ADDRESS_RULES: [keyof ShipTo, (v: string) => boolean, string][] = [
   ['line1', (v) => v.trim().length >= 3, 'street address is missing'],
@@ -133,6 +161,26 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
     x.ctx.returnExpected = true;
     if (x.run.state === 'completed') await setOrder(x, { status: 'return_expected' });
     await x.note('return_expected', 'Cancelled after the parcel shipped: return expected');
+  },
+
+  async onLateAnswer(x, type, p) {
+    const c = x.ctx;
+    const s = c.shipments.find((sh) => sh.n === p.shipment);
+    if (!s) return null;
+    const cancelled = x.run.state === 'cancelled';
+    if (type === 'wms.accepted' && !s.wmsOrderId) {
+      s.wmsOrderId = ev<'wms.accepted'>(p).wmsOrderId;
+      if (!cancelled) return [];
+      await x.note('compensated', 'The warehouse accepted the order after it was cancelled: cancelling it there too');
+      return [{ type: 'wms.cancel', payload: { shipment: s.n, wmsOrderId: s.wmsOrderId } }];
+    }
+    if (type === 'carrier.labelled' && !s.label) {
+      s.label = ev<'carrier.labelled'>(p);
+      if (!cancelled) return [];
+      await x.note('compensated', 'A label was bought after the order was cancelled: voiding it');
+      return [{ type: 'carrier.void', payload: { shipment: s.n, trackingNumber: s.label.trackingNumber } }];
+    }
+    return null;
   },
 
   steps: [
@@ -211,7 +259,8 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
       on: {
         'wms.accepted': async (x, p) => {
           current(x.ctx).wmsOrderId = ev<'wms.accepted'>(p).wmsOrderId;
-          await setOrder(x, { status: statusFor('running', x.ctx) });
+          // Also applied while cancelling, when the status must not go back to processing.
+          await setOrder(x, { status: statusFor(x.run.state, x.ctx) });
           await x.note('wms_accepted', `Warehouse accepted shipment ${current(x.ctx).n}`);
           return done();
         },
@@ -230,6 +279,7 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
           const e = ev<'wms.packed'>(p);
           const s = current(x.ctx);
           s.packed = e.packed;
+          if (x.ctx.codAmountMinor !== undefined) s.codAmountMinor = codShare(x.ctx);
           const partial = e.packed.backordered.length > 0;
           await x.note('packed', `Packed ${e.packed.weightGrams} g${partial ? '; some units backordered' : ''}`, { packed: e.packed });
           return done();
@@ -250,6 +300,8 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
             reference: `${c.orderId}-${s.n}`,
             parcel: { weightGrams: pk.weightGrams, ...pk.dims },
             shipTo: c.shipTo,
+            ...(s.codAmountMinor ? { codAmountMinor: s.codAmountMinor } : {}),
+            ...(c.deliveryNotes ? { deliveryNotes: c.deliveryNotes } : {}),
           },
         };
       },
@@ -290,7 +342,7 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
             type: 'order.shipped',
             tenantId: c.tenantId,
             subjectId: c.orderId,
-            data: { orderId: c.orderId, reference: c.channelOrderNumber, shipment: s.n, trackingNumber: s.label?.trackingNumber ?? null, carrier: 'bilis', partial },
+            data: { orderId: c.orderId, reference: c.channelOrderNumber, shipment: s.n, trackingNumber: s.label?.trackingNumber ?? null, carrier: CARRIER, partial },
           });
           return done();
         },
@@ -322,6 +374,12 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
           await x.note('fulfilled', `${c.channel} told about shipment ${s.n}`);
           const rest = s.packed?.backordered ?? [];
           if (rest.length === 0) return done(null);
+          if (c.returnExpected) {
+            // The cancellation was too late for this parcel, but not for the units still to come.
+            const units = await release(x.tx, c.tenantId, c.orderId);
+            await x.note('compensated', `Released ${units} backordered unit(s): the order was cancelled`);
+            return done(null);
+          }
           c.shipments.push({ n: s.n + 1, lines: rest });
           await x.note('backorder', `Sending the backordered units as shipment ${s.n + 1}`, { lines: rest });
           return done('submit');
@@ -379,7 +437,8 @@ export const fulfillment: WorkflowDef<FulfillmentCtx> = {
     },
     {
       name: 'notify_channel',
-      needed: (c) => c.cancel?.source !== 'channel',
+      // Whoever cancelled in the channel already knows; so does a brand cancelling its own API order.
+      needed: (c) => c.cancel?.source !== 'channel' && !(c.cancel?.source === 'api' && c.channel === 'api'),
       command: (x) => ({
         type: 'channel.cancel',
         payload: { channel: x.ctx.channel, channelOrderId: x.ctx.channelOrderId, reason: x.ctx.cancel?.reason ?? 'cancelled by Pantalan' },
